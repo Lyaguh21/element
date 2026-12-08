@@ -1,0 +1,35 @@
+import { ActionIcon, Box, Drawer } from '@mantine/core';
+import { useDisclosure } from '@mantine/hooks';
+import { Outlet, useLocation } from 'react-router';
+import { CabinetSearch } from '@/features/cabinet-search';
+import { Notifications } from '@/features/notifications';
+import { AssetIcon } from '@/shared/ui/asset-icon';
+import { Sidebar } from './sidebar';
+import styles from './cabinet-layout.module.css';
+
+export function CabinetLayout() {
+  const [opened, { open, close }] = useDisclosure();
+  const { key } = useLocation();
+
+  return (
+    <Box className={styles.layout}>
+      <Box component="aside" className={styles.sidebar}><Sidebar /></Box>
+      <Box className={styles.workspace}>
+        <Box component="header" className={styles.toolbar}>
+          <ActionIcon className={styles.mobileNav} size={44} variant="white" radius="xl"
+            onClick={open} aria-label="Открыть навигацию">
+            <AssetIcon name="dashboard" />
+          </ActionIcon>
+          <CabinetSearch />
+          <Notifications key={key} />
+        </Box>
+        <Box component="main"><Outlet /></Box>
+      </Box>
+      <Drawer opened={opened} onClose={close} title="Навигация" size={244}
+        closeButtonProps={{ 'aria-label': 'Закрыть навигацию' }}
+        styles={{ content: { background: 'var(--element-surface)' } }}>
+        <Sidebar onNavigate={close} />
+      </Drawer>
+    </Box>
+  );
+}

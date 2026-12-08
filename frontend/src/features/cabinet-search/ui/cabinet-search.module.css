@@ -1,0 +1,23 @@
+.trigger {
+  grid-column: 2;
+  min-width: 0;
+  height: 52px;
+  padding-inline: 16px;
+  background: var(--element-surface);
+  border-radius: 26px;
+}
+
+.trigger:hover { background: var(--mantine-color-white); }
+
+.shortcut {
+  background: var(--element-secondary);
+  border: 0;
+  border-radius: 6px;
+  padding: 5px 8px;
+  font: 500 11px/14px var(--mantine-font-family);
+  color: var(--element-muted);
+}
+
+@media (max-width: 600px) {
+  .shortcut { display: none; }
+}
