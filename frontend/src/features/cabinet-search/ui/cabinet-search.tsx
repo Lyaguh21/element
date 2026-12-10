@@ -3,6 +3,7 @@ import { Spotlight, spotlight } from '@mantine/spotlight';
 import type { SpotlightActionData } from '@mantine/spotlight';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
+import { useStudentDirectory } from '@/entities/student-directory';
 import { cabinetQuery } from '@/shared/api/cabinet';
 import { navigation } from '@/shared/config/navigation';
 import { AssetIcon } from '@/shared/ui/asset-icon';
@@ -14,6 +15,8 @@ const placeholder = 'Найдите ученика, группу или мате
 export function CabinetSearch() {
   const navigate = useNavigate();
   const { data } = useQuery(cabinetQuery);
+  const students = useStudentDirectory((state) => state.students);
+  const groups = useStudentDirectory((state) => state.groups);
   const isApple = /Mac|iPhone|iPad/.test(navigator.platform);
   const actions: SpotlightActionData[] = [
     ...navigation.map(({ path, label, icon }) => ({
@@ -23,12 +26,19 @@ export function CabinetSearch() {
       leftSection: <AssetIcon name={icon} />,
       onClick: () => navigate(path),
     })),
-    ...(data?.students ?? []).map(({ id, title, description }) => ({
+    ...students.filter(({ archived }) => !archived).map(({ id, name, subject, grade }) => ({
       id,
-      label: title,
-      description,
+      label: name,
+      description: `Ученик · ${subject} · ${grade} класс`,
       leftSection: <AssetIcon name="users" />,
       onClick: () => navigate(`/students?item=${id}`),
+    })),
+    ...groups.map(({ id, name, subject }) => ({
+      id,
+      label: name,
+      description: `Группа · ${subject}`,
+      leftSection: <AssetIcon name="users" />,
+      onClick: () => navigate(`/students?tab=groups&item=${id}`),
     })),
     ...(data?.materials ?? []).map(({ id, title, description }) => ({
       id,

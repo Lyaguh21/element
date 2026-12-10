@@ -1,0 +1,50 @@
+generator client {
+  provider = "prisma-client"
+  output = "../src/generated/prisma"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  TUTOR
+  STUDENT
+  PARENT
+}
+
+model Cabinet {
+  id        String    @id @default(uuid()) @db.Uuid
+  name      String    @db.VarChar(120)
+  createdAt DateTime  @default(now()) @db.Timestamptz
+  accounts  Account[]
+}
+
+model Account {
+  id                 String    @id @default(uuid()) @db.Uuid
+  login              String    @unique @db.VarChar(64)
+  passwordHash       String    @db.VarChar(128)
+  name               String    @db.VarChar(120)
+  role               Role
+  mustChangePassword Boolean   @default(true)
+  credentialVersion  Int       @default(0)
+  createdAt          DateTime  @default(now()) @db.Timestamptz
+  cabinetId          String?   @db.Uuid
+  cabinet            Cabinet?  @relation(fields: [cabinetId], references: [id])
+  sessions           Session[]
+
+  @@index([cabinetId, role])
+}
+
+model Session {
+  tokenHash         String    @id @db.VarChar(64)
+  accountId         String    @db.Uuid
+  account           Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  credentialVersion Int
+  expiresAt         DateTime  @db.Timestamptz
+
+  @@index([accountId])
+  @@index([expiresAt])
+}

@@ -1,3 +1,5 @@
+'use client';
+
 import { MotionConfig } from 'motion/react';
 import { useRef, useState } from 'react';
 import { NoticeDialog } from './components/notice-dialog';

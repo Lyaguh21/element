@@ -4,14 +4,16 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { asset } from '../ui';
 
 const previews = [
-  { file: 'demo-dashboard.png', label: 'Кабинет преподавателя' },
-  { file: 'demo-lesson.png', label: 'Экран занятия' },
-  { file: 'demo-schedule.jpg', label: 'Расписание занятий' },
-  { file: 'demo-students.jpg', label: 'Ученики и группы' },
+  { file: 'Главная.png', label: 'Главная страница кабинета' },
+  { file: 'Расписание.png', label: 'Расписание занятий' },
+  { file: 'Материалы.png', label: 'Учебные материалы' },
+  { file: 'Звонок.png', label: 'Видеозвонок' },
+  { file: 'Аналитика.png', label: 'Аналитика' },
 ] as const;
 
 const previewCount = previews.length;
-const slides = [...previews, ...previews, ...previews];
+const galleryGroups = 3;
+const slides = Array.from({ length: galleryGroups }, () => previews).flat();
 
 function centeredOffset(track: HTMLDivElement, index: number) {
   const slide = track.children.item(index);
@@ -86,7 +88,7 @@ export function DemoGallery() {
     const track = carousel.current;
     if (!track) return;
     const nearestGroup = Math.round((closestSlide(track) - index) / previewCount);
-    const group = Math.max(0, Math.min(2, nearestGroup));
+    const group = Math.max(0, Math.min(galleryGroups - 1, nearestGroup));
     scrollToSlide(track, group * previewCount + index);
   }
 

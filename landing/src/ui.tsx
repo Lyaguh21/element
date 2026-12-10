@@ -1,7 +1,7 @@
 import { motion, useReducedMotion } from 'motion/react';
 import type { ReactNode } from 'react';
 
-export const asset = (file: string) => `${import.meta.env.BASE_URL}assets/${file}`;
+export const asset = (file: string) => `/assets/${encodeURIComponent(file)}`;
 
 export function Reveal({ children, className, delay = 0, onLoad = false }: {
   children: ReactNode;
@@ -13,7 +13,7 @@ export function Reveal({ children, className, delay = 0, onLoad = false }: {
   const visible = { opacity: 1, y: 0 };
   return (
     <motion.div
-      className={className}
+      className={className ? `reveal ${className}` : 'reveal'}
       initial={reduced ? false : { opacity: 0, y: onLoad ? 22 : 14 }}
       animate={onLoad || reduced ? visible : undefined}
       whileInView={onLoad || reduced ? undefined : visible}
