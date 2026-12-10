@@ -21,9 +21,9 @@ export function Landing() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <Header onLogin={() => showNotice('Войти', 'Вход станет доступен после подключения авторизации.')} />
+      <Header />
       <main>
-        <Hero onJoin={() => showNotice('Присоединиться', 'Регистрация станет доступна после подключения авторизации.')} />
+        <Hero />
         <Features />
         <Comparison />
         <Ai />

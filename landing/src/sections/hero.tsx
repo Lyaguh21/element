@@ -1,9 +1,9 @@
 import { IconArrowUpRight } from '@tabler/icons-react';
 import { PrimaryButton, SecondaryButton } from '../components/button';
-import { subjects } from '../content';
+import { demoUrl, joinUrl, subjects } from '../content';
 import { Reveal } from '../ui';
 
-export function Hero({ onJoin }: { onJoin: () => void }) {
+export function Hero() {
   return (
     <section id="top" aria-labelledby="hero-title" className="hero-screen relative grid place-items-center overflow-hidden bg-white px-5 py-20">
       <div aria-hidden="true" className="pointer-events-none absolute inset-0">
@@ -23,8 +23,8 @@ export function Hero({ onJoin }: { onJoin: () => void }) {
           <p>Храните материалы, подготавливайте домашнее задание, проводите занятие в одном месте</p>
         </Reveal>
         <Reveal onLoad delay={0.24} className="mt-8 flex flex-wrap justify-center gap-3 sm:gap-4">
-          <PrimaryButton onClick={onJoin}>Присоединиться</PrimaryButton>
-          <SecondaryButton href="#demo">Демо-версия <IconArrowUpRight size={16} aria-hidden="true" /></SecondaryButton>
+          <PrimaryButton href={joinUrl}>Присоединиться</PrimaryButton>
+          <SecondaryButton href={demoUrl}>Демо-версия <IconArrowUpRight size={16} aria-hidden="true" /></SecondaryButton>
         </Reveal>
       </div>
     </section>

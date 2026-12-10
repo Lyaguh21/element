@@ -29,14 +29,15 @@ import {
   IconWorld,
 } from "@tabler/icons-react";
 
-export const demoUrl =
-  import.meta.env.VITE_DEMO_URL?.trim() || "http://localhost:5173/";
+export const loginUrl = "https://crm.element/login";
+export const joinUrl = "https://t.me/Pashydym";
+export const demoUrl = "https://crm.element/demo";
 
 export const navigation = [
   ["Возможности", "#features"],
   ["Искусственный интеллект", "#ai"],
   ["Тарифы", "#pricing"],
-  ["Демо-версия", "#demo"],
+  ["Демо-версия", demoUrl],
 ] as const;
 
 export const subjects = [
