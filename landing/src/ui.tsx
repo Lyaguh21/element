@@ -1,8 +1,6 @@
 import { motion, useReducedMotion } from 'motion/react';
 import type { ReactNode } from 'react';
 
-export const asset = (file: string) => `/assets/${encodeURIComponent(file)}`;
-
 export function Reveal({ children, className, delay = 0, onLoad = false }: {
   children: ReactNode;
   className?: string;

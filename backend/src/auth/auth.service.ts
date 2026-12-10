@@ -1,7 +1,7 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Database } from '../database.js';
 import { Prisma } from '../generated/prisma/client.js';
-import type { Account } from '../generated/prisma/client.js';
+import type { Account, Plan } from '../generated/prisma/client.js';
 import { dummyPasswordHash, hashPassword, newSecret, normalizeLogin, tokenHash, verifyPassword } from './credentials.js';
 
 const lifetime = 8 * 60 * 60 * 1000;
@@ -23,7 +23,7 @@ export class AuthService {
     const login = validatedLogin(rawLogin);
     const account = await this.db.account.findUnique({ where: { login } });
     const verified = await verifyPassword(password, account?.passwordHash ?? dummyPasswordHash);
-    if (!account || !verified) throw new UnauthorizedException('Неверный логин или пароль');
+    if (!account?.enabled || !verified) throw new UnauthorizedException('Неверный логин или пароль');
     const token = newSecret();
     const expiresAt = new Date(Date.now() + lifetime);
     await this.db.$transaction([
@@ -36,7 +36,7 @@ export class AuthService {
   async authenticate(token?: string) {
     if (!token) throw new UnauthorizedException();
     const session = await this.db.session.findUnique({ where: { tokenHash: tokenHash(token) }, include: { account: true } });
-    if (!session || session.expiresAt.getTime() <= Date.now() || session.credentialVersion !== session.account.credentialVersion) {
+    if (!session?.account.enabled || session.expiresAt.getTime() <= Date.now() || session.credentialVersion !== session.account.credentialVersion) {
       throw new UnauthorizedException();
     }
     return session.account;
@@ -60,14 +60,14 @@ export class AuthService {
     });
   }
 
-  async createTutor(admin: Account, { name, login: rawLogin }: { name: string; login: string }) {
+  async createTutor(admin: Account, { name, login: rawLogin, plan }: { name: string; login: string; plan: Plan }) {
     if (admin.role !== 'ADMIN' || admin.mustChangePassword) throw new ForbiddenException();
     const login = validatedLogin(rawLogin);
     const temporaryPassword = newSecret();
     const passwordHash = await hashPassword(temporaryPassword);
     try {
       const account = await this.db.account.create({
-        data: { name, login, passwordHash, role: 'TUTOR', cabinet: { create: { name } } },
+        data: { name, login, passwordHash, role: 'TUTOR', cabinet: { create: { name, plan } } },
       });
       return { account: publicAccount(account), temporaryPassword };
     } catch (error) {
@@ -76,5 +76,19 @@ export class AuthService {
       }
       throw error;
     }
+  }
+
+  async setTutorPlan(admin: Account, tutorId: string, plan: Plan) {
+    if (admin.role !== 'ADMIN' || admin.mustChangePassword) throw new ForbiddenException();
+    const tutor = await this.db.account.findUnique({ where: { id: tutorId }, select: { role: true, cabinetId: true } });
+    if (tutor?.role !== 'TUTOR' || !tutor.cabinetId) throw new NotFoundException('Репетитор не найден');
+    await this.db.cabinet.update({ where: { id: tutor.cabinetId }, data: { plan } });
+    return { plan };
+  }
+
+  async plan(account: Account) {
+    if (!account.cabinetId || account.mustChangePassword) throw new ForbiddenException();
+    const cabinet = await this.db.cabinet.findUniqueOrThrow({ where: { id: account.cabinetId }, select: { plan: true } });
+    return { plan: cabinet.plan, aiAgentAvailable: cabinet.plan === 'PRO' };
   }
 }

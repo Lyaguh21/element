@@ -1,27 +1,9 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Post, Put, Req, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Req, Res } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { AuthService, publicAccount } from './auth.service.js';
 
-const secure = process.env.NODE_ENV === 'production';
-const cookieName = secure ? '__Host-element-session' : 'element-session';
-const cookieOptions = { httpOnly: true, sameSite: 'strict' as const, secure, path: '/' };
-
-function sessionToken(request: Request) {
-  const prefix = `${cookieName}=`;
-  const values = (request.headers.cookie ?? '').split(';').map((part) => part.trim()).filter((part) => part.startsWith(prefix));
-  const token = values.length === 1 ? values[0].slice(prefix.length) : undefined;
-  return token && /^[a-zA-Z0-9_-]{43}$/.test(token) ? token : undefined;
-}
-
-function field(body: unknown, name: string, min: number, max: number, trim = true) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BadRequestException('Ожидается объект JSON');
-  const value = (body as Record<string, unknown>)[name];
-  if (typeof value !== 'string') throw new BadRequestException(`Некорректное поле: ${name}`);
-  const normalized = trim ? value.trim() : value;
-  if (normalized.length < min || normalized.length > max) throw new BadRequestException(`Некорректная длина поля: ${name}`);
-  return normalized;
-}
+import { cookieName, cookieOptions, field, sessionToken } from './session-http.js';
 
 @Controller()
 export class AuthController {
@@ -62,9 +44,26 @@ export class AuthController {
   @Throttle({ default: { limit: 12, ttl: 60_000 } })
   async createTutor(@Body() body: unknown, @Req() request: Request) {
     const account = await this.auth.authenticate(sessionToken(request));
+    const plan = body && typeof body === 'object' && 'plan' in body ? body.plan : 'BASIC';
+    if (plan !== 'BASIC' && plan !== 'PRO') throw new BadRequestException('Недопустимый тариф');
     return this.auth.createTutor(account, {
+      plan,
       login: field(body, 'login', 3, 64),
       name: field(body, 'name', 2, 120),
     });
+  }
+
+  @Put('admin/tutors/:id/plan')
+  async setTutorPlan(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown, @Req() request: Request) {
+    const account = await this.auth.authenticate(sessionToken(request));
+    const plan = field(body, 'plan', 1, 10);
+    if (plan !== 'BASIC' && plan !== 'PRO') throw new BadRequestException('Недопустимый тариф');
+    return this.auth.setTutorPlan(account, id, plan);
+  }
+
+  @Get('account/plan')
+  async plan(@Req() request: Request) {
+    const account = await this.auth.authenticate(sessionToken(request));
+    return this.auth.plan(account);
   }
 }

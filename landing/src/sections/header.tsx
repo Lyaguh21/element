@@ -1,6 +1,6 @@
 import { PrimaryButton } from "../components/button";
 import { loginUrl, navigation } from "../content";
-import { asset } from "../ui";
+import { asset } from "../assets";
 
 export function Header() {
   return (

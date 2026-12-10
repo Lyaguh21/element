@@ -1,7 +1,7 @@
 import { IconArrowLeft, IconArrowRight } from '@tabler/icons-react';
 import { useReducedMotion } from 'motion/react';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { asset } from '../ui';
+import { asset } from '../assets';
 
 const previews = [
   { file: 'Главная.png', label: 'Главная страница кабинета' },

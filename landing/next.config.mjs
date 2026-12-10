@@ -1,6 +1,13 @@
-/** @type {import('next').NextConfig} */
-const nextConfig = {
-  output: 'export',
-};
+import { PHASE_DEVELOPMENT_SERVER } from 'next/constants.js';
 
-export default nextConfig;
+/** @returns {import('next').NextConfig} */
+export default function nextConfig(phase) {
+  const basePath = process.env.NEXT_PUBLIC_BASE_PATH
+    ?? (phase === PHASE_DEVELOPMENT_SERVER ? '' : '/element');
+
+  return {
+    output: 'export',
+    basePath,
+    env: { NEXT_PUBLIC_BASE_PATH: basePath },
+  };
+}

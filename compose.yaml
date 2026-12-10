@@ -1,0 +1,18 @@
+services:
+  landing-build:
+    build:
+      context: ./landing
+      args:
+        NEXT_PUBLIC_BASE_PATH: ${NEXT_PUBLIC_BASE_PATH-/element}
+    volumes:
+      - type: bind
+        source: ./docs
+        target: /output
+    command:
+      - sh
+      - -ec
+      - |
+        test -s /site/index.html
+        test -f /site/.nojekyll
+        rm -rf /output/_next /output/_not-found /output/assets
+        cp -R /site/. /output/

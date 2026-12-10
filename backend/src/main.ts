@@ -7,11 +7,15 @@ import type { RequestHandler } from 'express';
 import { AuthController } from './auth/auth.controller.js';
 import { AuthService } from './auth/auth.service.js';
 import { Database } from './database.js';
+import { AdminController } from './admin/admin.controller.js';
+import { AdminService } from './admin/admin.service.js';
+import { LearningController } from './learning/learning.controller.js';
+import { OpenRouter } from './learning/openrouter.js';
 
 @Module({
   imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }])],
-  controllers: [AuthController],
-  providers: [Database, AuthService, { provide: APP_GUARD, useClass: ThrottlerGuard }],
+  controllers: [AuthController, LearningController, AdminController],
+  providers: [Database, AuthService, AdminService, OpenRouter, { provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 class AppModule {}
 

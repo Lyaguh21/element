@@ -15,11 +15,18 @@ enum Role {
   PARENT
 }
 
+enum Plan {
+  BASIC
+  PRO
+}
+
 model Cabinet {
   id        String    @id @default(uuid()) @db.Uuid
   name      String    @db.VarChar(120)
   createdAt DateTime  @default(now()) @db.Timestamptz
   accounts  Account[]
+  plan      Plan      @default(BASIC)
+  aiUsage   AiUsage[]
 }
 
 model Account {
@@ -29,11 +36,14 @@ model Account {
   name               String    @db.VarChar(120)
   role               Role
   mustChangePassword Boolean   @default(true)
+  enabled            Boolean   @default(true)
   credentialVersion  Int       @default(0)
   createdAt          DateTime  @default(now()) @db.Timestamptz
   cabinetId          String?   @db.Uuid
   cabinet            Cabinet?  @relation(fields: [cabinetId], references: [id])
   sessions           Session[]
+  bugReports         BugReport[] @relation("Reporter")
+  bugReviews         BugReport[] @relation("Reviewer")
 
   @@index([cabinetId, role])
 }
@@ -47,4 +57,39 @@ model Session {
 
   @@index([accountId])
   @@index([expiresAt])
+}
+
+model AiUsage {
+  id               String   @id @default(uuid()) @db.Uuid
+  cabinetId        String   @db.Uuid
+  cabinet          Cabinet  @relation(fields: [cabinetId], references: [id], onDelete: Cascade)
+  operation        String   @db.VarChar(32)
+  promptTokens     Int?
+  completionTokens Int?
+  createdAt        DateTime @default(now()) @db.Timestamptz
+
+  @@index([cabinetId, createdAt])
+}
+enum BugStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
+
+model BugReport {
+  id           String    @id @default(uuid()) @db.Uuid
+  title        String    @db.VarChar(140)
+  description  String    @db.VarChar(4000)
+  status       BugStatus @default(OPEN)
+  note         String    @default("") @db.VarChar(2000)
+  reporterId   String    @db.Uuid
+  reporter     Account   @relation("Reporter", fields: [reporterId], references: [id])
+  reviewedById String?   @db.Uuid
+  reviewedBy   Account?  @relation("Reviewer", fields: [reviewedById], references: [id])
+  createdAt    DateTime  @default(now()) @db.Timestamptz
+  updatedAt    DateTime  @updatedAt @db.Timestamptz
+
+  @@index([createdAt])
+  @@index([reporterId])
+  @@index([reviewedById])
 }

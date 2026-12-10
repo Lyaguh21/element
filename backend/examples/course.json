@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "title": "Химия ЕГЭ",
+  "subject": "chemistry",
+  "sections": [
+    {
+      "title": "Строение вещества",
+      "children": [
+        {
+          "type": "folder",
+          "title": "Химическая связь",
+          "children": [
+            {
+              "type": "lesson",
+              "title": "Ковалентная связь",
+              "materials": [
+                {
+                  "type": "text",
+                  "title": "Краткий конспект",
+                  "markdown": "В $\\ce{HCl}$ связь ковалентная полярная. У атома хлора выше электроотрицательность."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "unclassified": []
+}

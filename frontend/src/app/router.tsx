@@ -6,6 +6,7 @@ import { navigation } from '@/shared/config/navigation';
 import { CabinetLayout } from './layout/cabinet-layout';
 
 export const router = createBrowserRouter([
+  { path: '/admin', lazy: async () => ({ Component: (await import('@/pages/admin')).AdminPage }) },
   {
     element: <CabinetLayout />,
     children: [
