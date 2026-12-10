@@ -1,0 +1,5 @@
+.panel { background: var(--element-surface); border-radius: var(--mantine-radius-xl); padding: 24px; min-width: 0; }
+.secondary { background: var(--element-secondary); }
+.editor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, 290px); gap: 16px; align-items: start; }
+.preserve { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 680px) { .editor { grid-template-columns: minmax(0, 1fr); } .panel { padding: 16px; } }

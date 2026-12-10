@@ -1,0 +1,10 @@
+.content {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.content :global(.katex-display) {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+

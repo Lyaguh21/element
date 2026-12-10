@@ -40,6 +40,8 @@ export const cssVariablesResolver: CSSVariablesResolver = (theme) => ({
     '--element-border': palette.border,
     '--element-muted': palette.muted,
     '--element-ink': palette.ink,
+    '--element-auth-card': '#f9faf6',
+    '--element-auth-border': '#879482',
     '--element-accent': theme.colors.lime[4],
   },
   light: {

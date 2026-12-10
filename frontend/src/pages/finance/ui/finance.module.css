@@ -1,0 +1,10 @@
+.surface {
+  background: var(--element-surface);
+  border-radius: 24px;
+}
+
+.details {
+  background: var(--element-secondary);
+  border-radius: 16px;
+}
+

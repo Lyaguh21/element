@@ -1,0 +1,1 @@
+ALTER TABLE "WorkDelivery" ADD COLUMN "sourceGroupIds" UUID[] NOT NULL DEFAULT ARRAY[]::UUID[];

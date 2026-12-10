@@ -1,28 +1,87 @@
-import { Box, Stack, Text } from '@mantine/core';
+import { Alert, Box, Stack } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { cabinetQuery } from '@/shared/api/cabinet';
+import { calendarQuery, occurrenceLink } from '@/entities/calendar';
+import { financeQuery, formatMoney } from '@/entities/finance';
+import { sessionQuery } from '@/entities/session';
+import { useDirectoryQuery } from '@/entities/student-directory';
+import { formatWorkDate, teacherWorks } from '@/entities/work';
+import { absoluteTime, moscowOffset, wallTime } from '@/shared/config/time-zone';
 import { InformationCard, NextLessonCard, ScheduleCard, WeekCard } from './dashboard-cards';
+import type { Week } from '../model/dashboard';
 import styles from './dashboard.module.css';
 
+const dayMs = 86_400_000;
+const clock = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
+const day = new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: '2-digit', timeZone: 'UTC' });
+
 export function DashboardPage() {
-  const { data, isError } = useQuery(cabinetQuery);
+  const { data: account } = useQuery(sessionQuery);
+  const directory = useDirectoryQuery();
+  const work = useQuery(teacherWorks);
+  const finance = useQuery(financeQuery());
+  const offset = account?.utcOffsetMinutes ?? moscowOffset;
+  const now = Date.now();
+  const local = wallTime(new Date(now), offset);
+  const today = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate());
+  const monday = today - ((local.getUTCDay() + 6) % 7) * dayMs;
+  const weekStart = absoluteTime(new Date(monday), offset).getTime();
+  const weekEnd = weekStart + dayMs * 7;
+  const todayStart = absoluteTime(new Date(today), offset).getTime();
+  const calendar = useQuery(calendarQuery(new Date(weekStart), new Date(weekEnd + dayMs * 7)));
+  const occurrences = calendar.data ?? [];
+  const next = occurrences.find(({ date }) => Date.parse(date) >= now);
+  const recipients = new Map<string, string>([
+    ...(directory.data?.students ?? []).map(({ id, name }): [string, string] => [id, name]),
+    ...(directory.data?.groups ?? []).map(({ id, name }): [string, string] => [id, name]),
+  ]);
+  const lessons = occurrences.filter(({ date }) => Date.parse(date) >= todayStart && Date.parse(date) < todayStart + dayMs)
+    .map(({ key, lesson, date }) => {
+      const start = Date.parse(date);
+      const end = start + lesson.duration * 60_000;
+      const isNext = next?.key === key;
+      return {
+        id: key, title: lesson.title, group: recipients.get(lesson.recipient) ?? (lesson.kind === 'trial' ? 'Пробное занятие' : ''),
+        start: clock.format(wallTime(new Date(start), offset)), end: clock.format(wallTime(new Date(end), offset)),
+        status: end <= now ? 'По расписанию завершилось' : start <= now ? 'По расписанию идёт' : isNext ? 'Следующее' : 'Запланировано', next: isNext,
+      };
+    });
+  const active = directory.data?.students.filter(({ archived }) => !archived).length;
+  const assignedThisWeek = work.data?.filter(({ createdAt, purpose }) => purpose === 'INITIAL' && Date.parse(createdAt) >= weekStart && Date.parse(createdAt) < weekEnd) ?? [];
+  const week: Week = {
+    period: day.format(monday) + ' — ' + day.format(monday + 6 * dayMs),
+    metrics: [
+      { label: 'Активные ученики', value: active === undefined ? '—' : String(active) },
+      { label: 'Занятия в плане', value: calendar.data ? String(occurrences.filter(({ date }) => Date.parse(date) < weekEnd).length) : '—' },
+      { label: 'Работы выданы', value: work.data ? String(assignedThisWeek.length) : '—' },
+    ],
+    progress: assignedThisWeek.length ? Math.round(100 * assignedThisWeek.filter(({ submittedAt }) => submittedAt).length / assignedThisWeek.length) : null,
+  };
+  const deadlines = (work.data ?? []).filter((item) => item.dueAt && Date.parse(item.dueAt) >= now && !item.submittedAt)
+    .sort((left, right) => Date.parse(left.dueAt!) - Date.parse(right.dueAt!)).slice(0, 5)
+    .map((item) => ({ id: item.id, title: item.title, description: item.student, value: formatWorkDate(item.dueAt!, offset), to: '/assignments?' + new URLSearchParams({ item: item.id }) }));
+  const nextLesson = next ? {
+    description: [next.lesson.title, recipients.get(next.lesson.recipient)].filter(Boolean).join(' · '),
+    startsIn: formatWorkDate(next.date, offset),
+    time: clock.format(wallTime(new Date(next.date), offset)) + '–' + clock.format(wallTime(new Date(Date.parse(next.date) + next.lesson.duration * 60_000), offset)),
+    to: occurrenceLink(next),
+  } : null;
+  const payments = (finance.data?.rows ?? []).filter(({ paidAt }) => paidAt)
+    .sort((left, right) => Date.parse(right.paidAt!) - Date.parse(left.paidAt!)).slice(0, 5)
+    .map((row) => ({ id: row.id, title: row.student, description: row.title, value: formatMoney(row.paidKopecks ?? 0), to: '/finances' }));
 
-  if (isError) return <Text role="alert">Не удалось загрузить дашборд</Text>;
-  if (!data) return <Text role="status">Загружаем дашборд…</Text>;
-
-  return (
-    <Stack className={styles.dashboard} gap={20}>
-      <Box className={styles.top}>
-        <NextLessonCard lesson={data.nextLesson} />
-        <WeekCard week={data.week} />
-      </Box>
-      <Box className={styles.bottom}>
-        <Stack gap={20}>
-          <ScheduleCard lessons={data.lessons} />
-          <InformationCard title="Ближайшие дедлайны" rows={data.deadlines} />
-        </Stack>
-        <InformationCard title="Последние оплаты" rows={data.payments} />
-      </Box>
-    </Stack>
-  );
+  return <Stack className={styles.dashboard} gap={20}>
+    {(directory.isError || calendar.isError || work.isError || finance.isError) && <Alert color="red" role="alert">Часть данных кабинета не загрузилась.</Alert>}
+    <Box className={styles.top}>
+      <NextLessonCard lesson={nextLesson} pending={calendar.isPending} />
+      <WeekCard week={week} />
+    </Box>
+    <Box className={styles.bottom}>
+      <Stack gap={20}>
+        <ScheduleCard lessons={lessons} pending={calendar.isPending} />
+        <InformationCard title="Ближайшие дедлайны" rows={deadlines}
+          empty={work.isPending ? 'Загружаем работы…' : 'Нет ближайших дедлайнов.'} />
+      </Stack>
+      <InformationCard title="Последние оплаты" rows={payments} empty={finance.isPending ? 'Загружаем оплаты…' : 'За занятия этого месяца оплат пока нет.'} />
+    </Box>
+  </Stack>;
 }

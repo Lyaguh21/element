@@ -27,6 +27,13 @@ model Cabinet {
   accounts  Account[]
   plan      Plan      @default(BASIC)
   aiUsage   AiUsage[]
+  courses   Course[]
+  students  StudentProfile[]
+  groups    StudyGroup[]
+  assignments WorkAssignment[]
+  lessons ScheduledLesson[]
+  transferDetails String @default("") @db.VarChar(800)
+  bankPacks BankPack[]
 }
 
 model Account {
@@ -38,6 +45,7 @@ model Account {
   mustChangePassword Boolean   @default(true)
   enabled            Boolean   @default(true)
   credentialVersion  Int       @default(0)
+  utcOffsetMinutes   Int       @default(180)
   createdAt          DateTime  @default(now()) @db.Timestamptz
   cabinetId          String?   @db.Uuid
   cabinet            Cabinet?  @relation(fields: [cabinetId], references: [id])
@@ -45,6 +53,14 @@ model Account {
   bugReports         BugReport[] @relation("Reporter")
   bugReviews         BugReport[] @relation("Reviewer")
 
+  studentProfile     StudentProfile? @relation("StudentAccount")
+  parentProfile      StudentProfile? @relation("ParentAccount")
+  groupMessages      GroupMessage[]
+  groupChatReads     GroupChatRead[]
+  telegram           TelegramLink?
+  telegramNotices    TelegramNotice[]
+
+  @@unique([id, cabinetId])
   @@index([cabinetId, role])
 }
 
@@ -92,4 +108,363 @@ model BugReport {
   @@index([createdAt])
   @@index([reporterId])
   @@index([reviewedById])
+}
+model Course {
+  id         String        @id @default(uuid()) @db.Uuid
+  cabinetId  String        @db.Uuid
+  cabinet    Cabinet       @relation(fields: [cabinetId], references: [id], onDelete: Cascade)
+  title      String        @db.VarChar(160)
+  subject    String        @db.VarChar(80)
+  direction  String        @db.VarChar(80)
+  version    Int           @default(1)
+  outline    Json
+  publishedOutline Json?
+  enrollments CourseEnrollment[]
+  assets     CourseAsset[]
+  tests      CourseTest[]
+  createdAt  DateTime      @default(now()) @db.Timestamptz
+  updatedAt  DateTime      @updatedAt @db.Timestamptz
+
+  @@unique([id, cabinetId])
+  @@index([cabinetId, updatedAt])
+}
+
+model CourseAsset {
+  courseId String @db.Uuid
+  course   Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  path     String @db.VarChar(500)
+  contents Bytes
+
+  @@id([courseId, path])
+}
+model CourseTest {
+  id              String    @id @default(uuid()) @db.Uuid
+  courseId        String    @db.Uuid
+  course          Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  title           String    @db.VarChar(160)
+  durationMinutes Int       @default(45)
+  availableUntil  DateTime? @db.Date
+  questions       Json
+  version         Int       @default(1)
+  createdAt       DateTime  @default(now()) @db.Timestamptz
+  updatedAt       DateTime  @updatedAt @db.Timestamptz
+
+  @@index([courseId, updatedAt])
+}
+enum TuitionFormat {
+  INDIVIDUAL
+  GROUP
+}
+
+model StudentProfile {
+  id              String            @id @db.Uuid
+  cabinetId       String            @db.Uuid
+  cabinet         Cabinet           @relation(fields: [cabinetId], references: [id], onDelete: Cascade)
+  account         Account           @relation("StudentAccount", fields: [id, cabinetId], references: [id, cabinetId])
+  parentAccountId String?           @unique @db.Uuid
+  parentAccount   Account?          @relation("ParentAccount", fields: [parentAccountId, cabinetId], references: [id, cabinetId])
+  phone           String            @default("") @db.VarChar(40)
+  telegram        String            @default("") @db.VarChar(180)
+  parentPhone     String            @default("") @db.VarChar(40)
+  parentTelegram  String            @default("") @db.VarChar(180)
+  subject         String            @db.VarChar(80)
+  grade           Int
+  course          String            @db.VarChar(80)
+  priceKopecks    Int?
+  notes           String            @default("") @db.VarChar(4000)
+  duration        Int
+  format          TuitionFormat
+  archived        Boolean           @default(false)
+  memberships     StudyGroupMember[]
+  deliveries      WorkDelivery[]
+  enrollments     CourseEnrollment[]
+  rosterPeriods   GroupRosterPeriod[]
+  ledger          LessonLedger[]
+  rates           StudentRate[]
+
+  @@unique([id, cabinetId])
+  @@unique([parentAccountId, cabinetId])
+  @@index([cabinetId, archived])
+}
+
+model StudentRate {
+  studentId   String         @db.Uuid
+  cabinetId   String         @db.Uuid
+  effectiveAt DateTime       @db.Timestamptz
+  priceKopecks Int?
+  student     StudentProfile @relation(fields: [studentId, cabinetId], references: [id, cabinetId], onDelete: Cascade)
+
+  @@id([studentId, effectiveAt])
+}
+
+model StudyGroup {
+  id         String             @id @default(uuid()) @db.Uuid
+  cabinetId  String             @db.Uuid
+  cabinet    Cabinet            @relation(fields: [cabinetId], references: [id], onDelete: Cascade)
+  name       String             @db.VarChar(120)
+  subject    String             @db.VarChar(80)
+  course     String             @db.VarChar(80)
+  members    StudyGroupMember[]
+  rosterPeriods GroupRosterPeriod[]
+  messages GroupMessage[]
+  chatReads GroupChatRead[]
+
+  @@unique([id, cabinetId])
+  @@index([cabinetId, name])
+}
+
+model StudyGroupMember {
+  cabinetId String         @db.Uuid
+  groupId   String         @db.Uuid
+  studentId String         @db.Uuid
+  group     StudyGroup     @relation(fields: [groupId, cabinetId], references: [id, cabinetId], onDelete: Cascade)
+  student   StudentProfile @relation(fields: [studentId, cabinetId], references: [id, cabinetId], onDelete: Cascade)
+
+  @@id([groupId, studentId])
+  @@index([studentId, cabinetId])
+}
+enum WorkPurpose {
+  INITIAL
+  RETAKE
+  CORRECTION
+}
+
+model WorkAssignment {
+  id              String         @id @default(uuid()) @db.Uuid
+  cabinetId       String         @db.Uuid
+  cabinet         Cabinet        @relation(fields: [cabinetId], references: [id], onDelete: Cascade)
+  title           String         @db.VarChar(160)
+  courseTitle     String         @db.VarChar(160)
+  durationMinutes Int?
+  dueAt           DateTime?      @db.Timestamptz
+  questions       Json
+  purpose         WorkPurpose    @default(INITIAL)
+  createdAt       DateTime       @default(now()) @db.Timestamptz
+  deliveries      WorkDelivery[]
+
+  @@unique([id, cabinetId])
+  @@index([cabinetId, createdAt])
+}
+
+model WorkDelivery {
+  id           String         @id @default(uuid()) @db.Uuid
+  cabinetId    String         @db.Uuid
+  assignmentId String         @db.Uuid
+  assignment   WorkAssignment @relation(fields: [assignmentId, cabinetId], references: [id, cabinetId], onDelete: Cascade)
+  studentId    String         @db.Uuid
+  student      StudentProfile @relation(fields: [studentId, cabinetId], references: [id, cabinetId])
+  startedAt    DateTime?      @db.Timestamptz
+  submittedAt  DateTime?      @db.Timestamptz
+  reviewedAt   DateTime?      @db.Timestamptz
+  answers      Json
+  score        Int?
+  feedback     String         @default("") @db.VarChar(4000)
+  version      Int            @default(1)
+  sourceGroupIds String[]     @default([]) @db.Uuid
+  files        WorkAttachment[]
+  rootId       String?        @db.Uuid
+  root         WorkDelivery?  @relation("RetakeRoot", fields: [rootId, cabinetId], references: [id, cabinetId])
+  repeats      WorkDelivery[] @relation("RetakeRoot")
+
+  @@unique([assignmentId, studentId])
+  @@unique([id, cabinetId])
+  @@index([studentId, cabinetId])
+  @@index([rootId, cabinetId])
+  @@index([cabinetId, submittedAt])
+}
+
+model WorkAttachment {
+  id         String       @id @default(uuid()) @db.Uuid
+  deliveryId String       @db.Uuid
+  cabinetId  String       @db.Uuid
+  position   Int
+  name       String       @db.VarChar(180)
+  mime       String       @db.VarChar(32)
+  contents   Bytes
+  size       Int
+  createdAt  DateTime     @default(now()) @db.Timestamptz
+  delivery   WorkDelivery @relation(fields: [deliveryId, cabinetId], references: [id, cabinetId], onDelete: Cascade)
+
+  @@index([deliveryId, position, createdAt])
+}
+
+model BankPack {
+  id        String      @id @default(uuid()) @db.Uuid
+  cabinetId String      @db.Uuid
+  cabinet   Cabinet     @relation(fields: [cabinetId], references: [id], onDelete: Cascade)
+  createdAt DateTime    @default(now()) @db.Timestamptz
+  tasks     BankTask[]
+  assets    BankAsset[]
+
+  @@unique([id, cabinetId])
+}
+
+model BankTask {
+  cabinetId  String    @db.Uuid
+  externalId String    @db.VarChar(120)
+  packId     String    @db.Uuid
+  pack       BankPack  @relation(fields: [packId, cabinetId], references: [id, cabinetId], onDelete: Cascade)
+  subject    String    @db.VarChar(80)
+  exam       String    @db.VarChar(3)
+  kind       String    @db.VarChar(24)
+  topic      String    @db.VarChar(160)
+  statement  String    @db.VarChar(12000)
+  body       Json
+  version    Int       @default(1)
+  updatedAt  DateTime  @updatedAt @db.Timestamptz
+
+  @@id([cabinetId, externalId])
+  @@index([cabinetId, subject, exam])
+}
+
+model BankAsset {
+  packId    String   @db.Uuid
+  cabinetId String   @db.Uuid
+  pack      BankPack @relation(fields: [packId, cabinetId], references: [id, cabinetId], onDelete: Cascade)
+  path      String   @db.VarChar(260)
+  mime      String   @db.VarChar(32)
+  contents  Bytes
+
+  @@id([packId, path])
+}
+model CourseEnrollment {
+  cabinetId String         @db.Uuid
+  courseId  String         @db.Uuid
+  studentId String         @db.Uuid
+  course    Course         @relation(fields: [courseId, cabinetId], references: [id, cabinetId], onDelete: Cascade)
+  student   StudentProfile @relation(fields: [studentId, cabinetId], references: [id, cabinetId])
+
+  @@id([courseId, studentId])
+  @@index([studentId, cabinetId])
+}
+
+enum ScheduledLessonKind {
+  STUDENT
+  GROUP
+  TRIAL
+}
+
+model ScheduledLesson {
+  id          String                  @id @default(uuid()) @db.Uuid
+  cabinetId   String                  @db.Uuid
+  cabinet     Cabinet                 @relation(fields: [cabinetId], references: [id], onDelete: Cascade)
+  kind        ScheduledLessonKind
+  recipientId String?                 @db.Uuid
+  title       String                  @db.VarChar(160)
+  startsAt    DateTime                @db.Timestamptz
+  endsBefore  DateTime?               @db.Timestamptz
+  duration    Int
+  weekly      Boolean                 @default(false)
+  overrides   ScheduledLessonOverride[]
+  ledger      LessonLedger[]
+
+  @@unique([id, cabinetId])
+  @@index([cabinetId, startsAt])
+}
+
+model ScheduledLessonOverride {
+  lessonId    String               @db.Uuid
+  cabinetId   String               @db.Uuid
+  lesson      ScheduledLesson      @relation(fields: [lessonId, cabinetId], references: [id, cabinetId], onDelete: Cascade)
+  originalAt  DateTime             @db.Timestamptz
+  startsAt    DateTime?            @db.Timestamptz
+  kind        ScheduledLessonKind?
+  recipientId String?              @db.Uuid
+  title       String?              @db.VarChar(160)
+  duration    Int?
+
+  @@id([lessonId, originalAt])
+  @@index([cabinetId, startsAt])
+}
+
+model GroupRosterPeriod {
+  id         String         @id @default(uuid()) @db.Uuid
+  cabinetId  String         @db.Uuid
+  groupId    String         @db.Uuid
+  studentId  String         @db.Uuid
+  group      StudyGroup     @relation(fields: [groupId, cabinetId], references: [id, cabinetId], onDelete: Cascade)
+  student    StudentProfile @relation(fields: [studentId, cabinetId], references: [id, cabinetId])
+  joinedAt   DateTime       @default(now()) @db.Timestamptz
+  leftAt     DateTime?      @db.Timestamptz
+
+  @@index([groupId, joinedAt])
+  @@index([studentId, cabinetId])
+}
+
+enum Attendance {
+  PRESENT
+  ABSENT
+  EXCUSED
+}
+
+model GroupMessage {
+  id          BigInt      @id @default(autoincrement())
+  clientKey   String      @db.Uuid
+  cabinetId   String      @db.Uuid
+  groupId     String      @db.Uuid
+  authorId    String      @db.Uuid
+  content     String      @db.VarChar(2000)
+  sentAt      DateTime    @default(now()) @db.Timestamptz
+  group       StudyGroup  @relation(fields: [groupId, cabinetId], references: [id, cabinetId], onDelete: Cascade)
+  author      Account     @relation(fields: [authorId, cabinetId], references: [id, cabinetId])
+
+  @@unique([groupId, authorId, clientKey])
+  @@index([groupId, id])
+}
+
+model GroupChatRead {
+  cabinetId  String     @db.Uuid
+  groupId    String     @db.Uuid
+  accountId  String     @db.Uuid
+  seen       BigInt
+  group      StudyGroup @relation(fields: [groupId, cabinetId], references: [id, cabinetId], onDelete: Cascade)
+  account    Account    @relation(fields: [accountId, cabinetId], references: [id, cabinetId], onDelete: Cascade)
+
+  @@id([groupId, accountId])
+}
+
+model TelegramLink {
+  accountId       String    @id @db.Uuid
+  account         Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  tokenHash       String?   @unique @db.Char(64)
+  expiresAt       DateTime? @db.Timestamptz
+  candidateChat   String?   @db.VarChar(22)
+  candidateLabel  String?   @db.VarChar(120)
+  chatId          String?   @unique @db.VarChar(22)
+}
+
+model TelegramNotice {
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @db.Uuid
+  account     Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  eventKey    String    @db.VarChar(200)
+  kind        String    @db.VarChar(24)
+  path        String    @db.VarChar(300)
+  availableAt DateTime  @default(now()) @db.Timestamptz
+  sentAt      DateTime? @db.Timestamptz
+  createdAt   DateTime  @default(now()) @db.Timestamptz
+  attempts    Int       @default(0)
+
+  @@unique([accountId, eventKey])
+  @@index([availableAt, sentAt])
+  @@index([createdAt])
+}
+
+model LessonLedger {
+  lessonId       String          @db.Uuid
+  cabinetId      String          @db.Uuid
+  studentId      String          @db.Uuid
+  originalAt     DateTime        @db.Timestamptz
+  attendance     Attendance?
+  chargeKopecks  Int
+  paidKopecks    Int?
+  paidAt         DateTime?       @db.Timestamptz
+  payer          String          @default("") @db.VarChar(120)
+  reportedAt     DateTime?       @db.Timestamptz
+  version        Int             @default(1)
+  lesson         ScheduledLesson @relation(fields: [lessonId, cabinetId], references: [id, cabinetId], onDelete: Cascade)
+  student        StudentProfile  @relation(fields: [studentId, cabinetId], references: [id, cabinetId])
+
+  @@id([lessonId, originalAt, studentId])
+  @@index([cabinetId, studentId, originalAt])
 }

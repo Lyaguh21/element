@@ -1,17 +1,17 @@
 export function addDays(value: Date, amount: number) {
   const date = new Date(value);
-  date.setDate(date.getDate() + amount);
+  date.setUTCDate(date.getUTCDate() + amount);
   return date;
 }
 
 export function weekStart(value: Date) {
-  const monday = addDays(value, -((value.getDay() + 6) % 7));
-  monday.setHours(0, 0, 0, 0);
+  const monday = addDays(value, -((value.getUTCDay() + 6) % 7));
+  monday.setUTCHours(0, 0, 0, 0);
   return monday;
 }
 
 export function dayKey(date: Date) {
-  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+  return date.toISOString().slice(0, 10);
 }
 
 export function occurrenceDates(start: Date, from: Date, until: Date, weekly: boolean) {

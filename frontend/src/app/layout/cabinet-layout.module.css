@@ -54,12 +54,14 @@
 }
 
 .mobileNav { display: none; }
+.toolbar[data-family] { grid-template-columns: 52px minmax(0, 1fr) 52px; }
 
 @media (max-width: 860px) {
   .layout { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 16px; }
   .sidebar { display: none; }
   .mobileNav { display: inline-flex; grid-column: 1; background: var(--element-surface); }
   .toolbar { grid-template-columns: 44px minmax(0, 1fr) 52px; }
+  .toolbar[data-family] { display: grid; }
 }
 
 @media (max-width: 440px) {

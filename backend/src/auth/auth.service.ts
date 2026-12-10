@@ -6,8 +6,8 @@ import { dummyPasswordHash, hashPassword, newSecret, normalizeLogin, tokenHash, 
 
 const lifetime = 8 * 60 * 60 * 1000;
 
-export function publicAccount({ id, login, name, role, cabinetId, mustChangePassword }: Account) {
-  return { id, login, name, role, cabinetId, mustChangePassword };
+export function publicAccount({ id, login, name, role, cabinetId, mustChangePassword, utcOffsetMinutes }: Account) {
+  return { id, login, name, role, cabinetId, mustChangePassword, utcOffsetMinutes };
 }
 
 function validatedLogin(value: string) {
@@ -40,6 +40,12 @@ export class AuthService {
       throw new UnauthorizedException();
     }
     return session.account;
+  }
+
+  async tutorCabinet(token?: string) {
+    const account = await this.authenticate(token);
+    if (account.role !== 'TUTOR' || !account.cabinetId || account.mustChangePassword) throw new ForbiddenException();
+    return account.cabinetId;
   }
 
   async logout(token?: string) {
@@ -90,5 +96,11 @@ export class AuthService {
     if (!account.cabinetId || account.mustChangePassword) throw new ForbiddenException();
     const cabinet = await this.db.cabinet.findUniqueOrThrow({ where: { id: account.cabinetId }, select: { plan: true } });
     return { plan: cabinet.plan, aiAgentAvailable: cabinet.plan === 'PRO' };
+  }
+
+  async changeTimeZone(account: Account, utcOffsetMinutes: number) {
+    if (account.mustChangePassword) throw new ForbiddenException();
+    const updated = await this.db.account.update({ where: { id: account.id }, data: { utcOffsetMinutes } });
+    return publicAccount(updated);
   }
 }

@@ -1,53 +1,55 @@
-import { create } from 'zustand';
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '@/shared/api/http';
 
 export type StudentInput = {
   name: string; phone: string; telegram: string; parent: string; parentPhone: string; parentTelegram: string;
   subject: string; grade: string; course: string; price: string; format: string; duration: string;
+  notes?: string; login?: string;
 };
 
 export type Student = StudentInput & {
-  id: string; login: string; correctness: number | null; paymentDebt: number; homeworkDebt: number; archived: boolean;
+  id: string; login: string; parentLogin: string; utcOffsetMinutes: number; correctness: number | null; paymentDebt: number; homeworkDebt: number; archived: boolean;
 };
 
 export type StudyGroup = { id: string; name: string; subject: string; course: string; memberIds: string[] };
+export type TemporaryAccess = { role: 'STUDENT' | 'PARENT'; login: string; temporaryPassword: string };
 
-const fixtures = [
-  ['maria', 'Мария Соколова', 'm.sokolova', 'Биология', '9', 'ОГЭ', 86, 0, 0],
-  ['alexander', 'Александр Волков', 'a.volkov', 'Химия', '11', 'ЕГЭ', 78, 1, 1],
-  ['sofia', 'София Морозова', 's.morozova', 'Химия', '11', 'ЕГЭ', 92, 3, 2],
-  ['daniil', 'Даниил Козлов', 'd.kozlov', 'Химия', '10', 'ЕГЭ', 64, 3, 3],
-  ['eva', 'Ева Лебедева', 'e.lebedeva', 'Биология', '9', 'ОГЭ', 81, 3, 0],
-  ['mikhail', 'Михаил Орлов', 'm.orlov', 'Химия', '11', 'ЕГЭ', 73, 3, 2],
-] as const;
+const directoryQuery = queryOptions({
+  queryKey: ['directory'],
+  queryFn: () => api<{ students: Student[]; groups: StudyGroup[] }>('directory'),
+  staleTime: 30_000,
+  retry: false,
+});
 
-const initialGroups: StudyGroup[] = [
-  { id: 'orbita', name: 'Орбита', subject: 'Химия', course: 'ЕГЭ', memberIds: ['alexander', 'sofia', 'mikhail'] },
-  { id: 'cell', name: 'Клетка', subject: 'Биология', course: 'ОГЭ', memberIds: ['eva'] },
-];
+export function useDirectoryQuery() {
+  return useQuery(directoryQuery);
+}
 
-type Directory = {
-  students: Student[];
-  groups: StudyGroup[];
-  addStudent: (input: StudentInput) => void;
-  addGroup: (group: Omit<StudyGroup, 'id'>) => void;
-  setArchived: (id: string, archived: boolean) => void;
-};
+export function useStudentDirectory() {
+  const client = useQueryClient();
+  const query = useDirectoryQuery();
+  const refresh = () => client.invalidateQueries(directoryQuery);
+  const createStudent = useMutation({
+    mutationFn: ({ id, ...input }: StudentInput & { id?: string }) => api<{ student: Student; credentials: TemporaryAccess[] }>(
+      id ? 'directory/students/' + id : 'directory/students', id ? 'PUT' : 'POST', input,
+    ),
+    onSuccess: () => Promise.all([refresh(), client.invalidateQueries({ queryKey: ['finance'] })]),
+  });
+  const saveGroup = useMutation({
+    mutationFn: ({ id, ...group }: Omit<StudyGroup, 'id'> & { id?: string }) =>
+      api<StudyGroup>(id ? `directory/groups/${id}` : 'directory/groups', id ? 'PUT' : 'POST', group),
+    onSuccess: refresh,
+  });
+  const archive = useMutation({
+    mutationFn: ({ id, archived }: { id: string; archived: boolean }) =>
+      api(`directory/students/${id}/archive`, 'PUT', { archived }),
+    onSuccess: refresh,
+  });
+  const resetAccess = useMutation({
+    mutationFn: ({ id, role }: { id: string; role: TemporaryAccess['role'] }) =>
+      api<TemporaryAccess>(`directory/students/${id}/credentials`, 'POST', { role }),
+    onSuccess: refresh,
+  });
 
-export const useStudentDirectory = create<Directory>((set) => ({
-  students: fixtures.map(([id, name, login, subject, grade, course, correctness, paymentDebt, homeworkDebt]) => ({
-    id, name, login, subject, grade, course, correctness, paymentDebt, homeworkDebt,
-    archived: false, parent: '', parentPhone: '', parentTelegram: '', phone: '', telegram: '', price: '', duration: '60',
-    format: initialGroups.some((group) => group.memberIds.includes(id)) ? 'Групповое' : 'Индивидуально',
-  })),
-  groups: initialGroups,
-  addStudent: (input) => set(({ students }) => {
-    const id = crypto.randomUUID();
-    return { students: [...students, {
-      ...input, id, login: '', correctness: null, paymentDebt: 0, homeworkDebt: 0, archived: false,
-    }] };
-  }),
-  addGroup: (group) => set(({ groups }) => ({ groups: [...groups, { ...group, id: crypto.randomUUID() }] })),
-  setArchived: (id, archived) => set(({ students }) => ({
-    students: students.map((student) => student.id === id ? { ...student, archived } : student),
-  })),
-}));
+  return { query, createStudent, saveGroup, archive, resetAccess, students: query.data?.students ?? [], groups: query.data?.groups ?? [] };
+}

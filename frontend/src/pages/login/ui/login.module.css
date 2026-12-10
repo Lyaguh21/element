@@ -1,0 +1,37 @@
+.page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  position: relative;
+  padding: clamp(24px, 6vh, 64px) 16px;
+  background-color: var(--mantine-color-white);
+}
+
+.page::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: url('/assets/login-background.svg') center / 100% 100% no-repeat;
+}
+
+.card {
+  width: min(100%, 440px);
+  padding: clamp(22px, 5vw, 38px);
+  border: 1px solid var(--element-border);
+  border-radius: var(--mantine-radius-xl);
+  background: var(--mantine-color-white);
+  box-shadow: 0 4px 14px rgb(21 24 19 / 4%), 0 24px 56px rgb(21 24 19 / 8%);
+}
+
+.title {
+  font-size: clamp(30px, 4vw, 36px);
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+
+@media (max-width: 600px) {
+  .page::before { opacity: 0.65; }
+}

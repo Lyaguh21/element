@@ -1,9 +1,12 @@
 export const testDraftPrompt = [
   'Составь черновик теста на русском языке строго по приложенным материалам. Условия и ключи должны быть проверяемыми по источникам.',
   'Верни только валидный JSON без ограждений Markdown, с одним корневым полем questions.',
-  'У вопроса обязательны type, text и correct. Типы: single_choice, multiple_choice, short_answer.',
+  'У вопроса обязательны type и text. Типы: single_choice, multiple_choice, short_answer, numeric, sequence, matching, long_answer, file_answer.',
   'Для выбора добавь options — массив уникальных строк. correct — массив уникальных целых индексов вариантов с нуля. Для single_choice ровно один индекс, для multiple_choice от двух.',
   'Для short_answer укажи в correct массив допустимых строк, поле options пропусти.',
+  'Для numeric укажи числа target и tolerance. tolerance — допустимая абсолютная погрешность, ноль означает точный ответ.',
+  'Для sequence перечисли в correct индексы всех вариантов в правильном порядке. Для matching перечисли элементы слева в left, элементы справа в options, а в correct — индекс правого элемента для каждой строки left.',
+  'Для long_answer и file_answer укажи эталон reference и критерии rubric для ручной проверки в виде строк. file_answer используй для задания с ответом в виде фото или PDF.',
   'Используй Markdown и формулы $...$ внутри текста. В JSON экранируй обратные косые черты LaTeX. Не включай персональные данные и не придумывай сведения, отсутствующие в источниках.',
 ].join('\n');
 

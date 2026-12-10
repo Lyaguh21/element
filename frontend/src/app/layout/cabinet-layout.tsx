@@ -7,7 +7,7 @@ import { AssetIcon } from '@/shared/ui/asset-icon';
 import { Sidebar } from './sidebar';
 import styles from './cabinet-layout.module.css';
 
-export function CabinetLayout() {
+export function CabinetLayout({ family = false }: { family?: boolean }) {
   const [opened, { open, close }] = useDisclosure();
   const { key } = useLocation();
 
@@ -15,12 +15,12 @@ export function CabinetLayout() {
     <Box className={styles.layout}>
       <Box component="aside" className={styles.sidebar}><Sidebar /></Box>
       <Box className={styles.workspace}>
-        <Box component="header" className={styles.toolbar}>
+        <Box component="header" className={styles.toolbar} data-family={family || undefined}>
           <ActionIcon className={styles.mobileNav} size={44} variant="white" radius="xl"
             onClick={open} aria-label="Открыть навигацию">
             <AssetIcon name="dashboard" />
           </ActionIcon>
-          <CabinetSearch />
+          {!family && <CabinetSearch />}
           <Notifications key={key} />
         </Box>
         <Box component="main"><Outlet /></Box>

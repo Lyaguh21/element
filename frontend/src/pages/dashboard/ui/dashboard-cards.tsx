@@ -1,34 +1,27 @@
-import { Badge, Box, Button, Divider, Group, Modal, Paper, Progress, Stack, Text, Title } from '@mantine/core';
-import { useDisclosure } from '@mantine/hooks';
+import { Anchor, Badge, Box, Button, Divider, Group, Paper, Progress, Stack, Text, Title } from '@mantine/core';
 import { Fragment } from 'react';
 import { Link } from 'react-router';
-import type { Cabinet } from '@/shared/api/cabinet';
+import type { InformationRow, NextLesson, ScheduleRow, Week } from '../model/dashboard';
 import { AssetIcon } from '@/shared/ui/asset-icon';
 import styles from './dashboard.module.css';
 
-export function NextLessonCard({ lesson }: { lesson: Cabinet['nextLesson'] }) {
-  const [opened, { open, close }] = useDisclosure();
-
+export function NextLessonCard({ lesson, pending }: { lesson: NextLesson | null; pending: boolean }) {
   return (
     <Paper component="section" className={styles.hero}>
       <Stack gap={8}>
         <Group justify="space-between" gap={8}>
           <Title order={1}>Скоро занятие</Title>
-          <Badge className={styles.time}>{lesson.time}</Badge>
+          {lesson && <Badge className={styles.time}>{lesson.time}</Badge>}
         </Group>
-        <Text size="sm" lh="20px" className={styles.lessonDescription}>{lesson.description}</Text>
-        <Text size="xs" lh="16px">{lesson.startsIn}</Text>
+        <Text size="sm" lh="20px" className={styles.lessonDescription}>{lesson?.description ?? (pending ? 'Загружаем расписание…' : 'Нет ближайших занятий.')}</Text>
+        {lesson && <Text size="xs" lh="16px">{lesson.startsIn}</Text>}
       </Stack>
-      <Button onClick={open} w="fit-content">Перейти в звонок</Button>
-      <Modal opened={opened} onClose={close} title="Химическая связь" centered
-        closeButtonProps={{ 'aria-label': 'Закрыть' }}>
-        <Text size="sm">Видеозвонок станет доступен после подключения сервиса занятий.</Text>
-      </Modal>
+      <Button component={Link} to={lesson?.to ?? '/schedule'} w="fit-content">Открыть расписание</Button>
     </Paper>
   );
 }
 
-export function WeekCard({ week }: { week: Cabinet['week'] }) {
+export function WeekCard({ week }: { week: Week }) {
   return (
     <Paper component="section" className={styles.card}>
       <Stack gap={16}>
@@ -48,17 +41,17 @@ export function WeekCard({ week }: { week: Cabinet['week'] }) {
           <Divider />
           <Group justify="space-between" gap={6}>
             <Text size="sm" lh="20px">Выполнение домашних</Text>
-            <Text fw={500} lh="22px">{week.progress}%</Text>
+            <Text fw={500} lh="22px">{week.progress === null ? '—' : week.progress + '%'}</Text>
           </Group>
-          <Progress value={week.progress} size={6} color="ink.9"
-            bg="var(--element-secondary)" classNames={{ section: styles.progressFill }} aria-label="Выполнение домашних" />
+          {week.progress !== null && <Progress value={week.progress} size={6} color="ink.9"
+            bg="var(--element-secondary)" classNames={{ section: styles.progressFill }} aria-label="Выполнение домашних" />}
         </Stack>
       </Stack>
     </Paper>
   );
 }
 
-export function ScheduleCard({ lessons }: { lessons: Cabinet['lessons'] }) {
+export function ScheduleCard({ lessons, pending }: { lessons: ScheduleRow[]; pending: boolean }) {
   return (
     <Paper component="section" className={styles.schedule}>
       <Stack gap={16}>
@@ -69,6 +62,7 @@ export function ScheduleCard({ lessons }: { lessons: Cabinet['lessons'] }) {
           </Button>
         </Group>
         <Stack gap={0}>
+          {!lessons.length && <Text size="sm" c="dimmed">{pending ? 'Загружаем расписание…' : 'Сегодня нет занятий.'}</Text>}
           {lessons.map(({ id, title, group, start, end, status, next }, index) => (
             <Fragment key={id}>
               {index > 0 && <Divider />}
@@ -92,18 +86,20 @@ export function ScheduleCard({ lessons }: { lessons: Cabinet['lessons'] }) {
   );
 }
 
-export function InformationCard({ title, rows }: { title: string; rows: Cabinet['deadlines'] }) {
+export function InformationCard({ title, rows, empty }: { title: string; rows: InformationRow[]; empty: string }) {
   return (
     <Paper component="section" className={styles.infoCard}>
       <Stack gap={16}>
         <Title order={2}>{title}</Title>
         <Stack gap={0}>
-          {rows.map(({ id, title, description, value }, index) => (
+          {!rows.length && <Text size="sm" c="dimmed">{empty}</Text>}
+          {rows.map(({ id, title, description, value, to }, index) => (
             <Fragment key={id}>
               {index > 0 && <Divider />}
               <Group className={styles.infoRow} wrap="nowrap" gap={16}>
                 <Stack gap={2} flex={1} miw={0}>
-                  <Text fw={500} size="sm" lh="20px">{title}</Text>
+                  {to ? <Anchor component={Link} to={to} fw={500} size="sm" lh="20px">{title}</Anchor>
+                    : <Text fw={500} size="sm" lh="20px">{title}</Text>}
                   <Text c="dimmed" size="xs" lh="16px">{description}</Text>
                 </Stack>
                 <Text fw={500} size="sm" lh="20px" style={{ whiteSpace: 'nowrap' }}>{value}</Text>

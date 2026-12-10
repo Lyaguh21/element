@@ -1,0 +1,17 @@
+.card {
+  background: var(--element-surface);
+  border-radius: 24px;
+}
+
+.panels {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 16px;
+}
+
+@media (max-width: 70em) {
+  .panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+

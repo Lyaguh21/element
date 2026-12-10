@@ -66,4 +66,14 @@ export class AuthController {
     const account = await this.auth.authenticate(sessionToken(request));
     return this.auth.plan(account);
   }
+
+  @Put('account/time-zone')
+  async changeTimeZone(@Req() request: Request, @Body() body: unknown) {
+    const account = await this.auth.authenticate(sessionToken(request));
+    const value = body && typeof body === 'object' && 'utcOffsetMinutes' in body ? body.utcOffsetMinutes : undefined;
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < -720 || value > 840 || value % 15 !== 0) {
+      throw new BadRequestException('Укажите смещение от UTC с шагом 15 минут');
+    }
+    return this.auth.changeTimeZone(account, value);
+  }
 }

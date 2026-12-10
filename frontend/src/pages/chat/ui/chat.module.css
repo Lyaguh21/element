@@ -1,0 +1,28 @@
+.card {
+  border-radius: 24px;
+  background: var(--element-surface);
+}
+
+.thread {
+  height: clamp(220px, 54vh, 630px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.message {
+  align-self: flex-start;
+  max-width: min(80%, 34rem);
+  background: var(--element-secondary);
+  padding: 10px 14px;
+  border-radius: 16px;
+}
+
+.message[data-own] {
+  align-self: flex-end;
+  background: var(--element-accent);
+}
+
+.content {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

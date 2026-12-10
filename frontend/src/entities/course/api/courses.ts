@@ -1,0 +1,32 @@
+import { queryOptions } from '@tanstack/react-query';
+import { api } from '@/shared/api/http';
+
+export type Material =
+  | { type: 'file'; title: string; path: string }
+  | { type: 'text'; title: string; markdown: string; sourcePath?: string };
+export type CourseNode = { type: 'folder'; title: string; children: CourseNode[] }
+  | { type: 'lesson'; title: string; materials: Material[] };
+export type Outline = { sections: { title: string; children: CourseNode[] }[]; unclassified: { path: string; reason: string }[] };
+export type Metadata = { title: string; subject: string; direction: string };
+export type Course = Metadata & { id: string; outline: Outline; version: number; updatedAt: string; published?: boolean; studentIds?: string[] };
+export type ArchivePreview = { outline: Outline; fileCount: number };
+
+const root = 'learning/courses';
+export const coursesQuery = queryOptions({
+  queryKey: ['materials', 'courses'], queryFn: () => api<Course[]>(root), retry: false,
+});
+export const courseQuery = (id: string) => queryOptions({
+  queryKey: ['materials', 'courses', id], queryFn: () => api<Course>(`${root}/${id}`), retry: false,
+});
+export const createCourse = (metadata: Metadata) => api<Course>(root, 'POST', metadata);
+export const saveCourse = (course: Course) => api<Course>(`${root}/${course.id}`, 'PUT', {
+  title: course.title, subject: course.subject, direction: course.direction, outline: course.outline, version: course.version,
+});
+export const previewArchive = (id: string, zip: File) => api<ArchivePreview>(`${root}/${id}/archives/preview`, 'POST', zip);
+export const importArchive = (id: string, version: number, zip: File) => api<Course>(`${root}/${id}/archives?version=${version}`, 'POST', zip);
+export const assetUrl = (id: string, path: string) => `/api/${root}/${id}/assets?${new URLSearchParams({ path })}`;
+export const promptsQuery = queryOptions({
+  queryKey: ['materials', 'prompts'],
+  queryFn: () => api<{ courseArchive: string; testDraft: string; bankImport: string }>('learning/import-prompts'),
+  staleTime: 5 * 60_000, retry: false,
+});

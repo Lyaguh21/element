@@ -2,19 +2,62 @@ import { createBrowserRouter } from 'react-router';
 import { DashboardPage } from '@/pages/dashboard';
 import { StudentsPage } from '@/pages/students';
 import { SectionPage } from '@/pages/section';
-import { navigation } from '@/shared/config/navigation';
 import { CabinetLayout } from './layout/cabinet-layout';
+import { RequireSession } from './routing/require-session';
 
 export const router = createBrowserRouter([
-  { path: '/admin', lazy: async () => ({ Component: (await import('@/pages/admin')).AdminPage }) },
+  { path: '/login', lazy: async () => ({ Component: (await import('@/pages/login')).LoginPage }) },
   {
-    element: <CabinetLayout />,
-    children: [
-      { index: true, element: <DashboardPage /> },
-      { path: '/students', element: <StudentsPage /> },
-      { path: '/schedule', lazy: async () => ({ Component: (await import('@/pages/schedule')).SchedulePage }) },
-      ...navigation.slice(1).filter(({ path }) => path !== '/students' && path !== '/schedule').map(({ path, label }) => ({ path, element: <SectionPage title={label} path={path} /> })),
-      { path: '*', element: <SectionPage title="Страница не найдена" /> },
-    ],
+    element: <RequireSession role="ADMIN" />,
+    children: [{ path: '/admin', lazy: async () => ({ Component: (await import('@/pages/admin')).AdminPage }) }],
+  },
+  {
+    element: <RequireSession />,
+    children: [{ path: '/support', lazy: async () => {
+      const { AdminPage } = await import('@/pages/admin');
+      return { Component: () => <AdminPage support /> };
+    } }],
+  },
+  {
+    element: <RequireSession role="STUDENT" />,
+    children: [{ element: <CabinetLayout family />, children: [
+      { path: '/student', lazy: async () => ({ Component: (await import('@/pages/family')).FamilyHome }) },
+      { path: '/student/work/:id', lazy: async () => ({ Component: (await import('@/pages/family')).StudentWork }) },
+      { path: '/student/schedule', lazy: async () => ({ Component: (await import('@/pages/family')).FamilyCalendar }) },
+      { path: '/student/materials', lazy: async () => ({ Component: (await import('@/pages/materials')).PublishedCourses }) },
+      { path: '/student/materials/:courseId', lazy: async () => ({ Component: (await import('@/pages/materials')).PublishedCourse }) },
+      { path: '/student/chats', lazy: async () => ({ Component: (await import('@/pages/chat')).ChatPage }) },
+    ] }],
+  },
+  {
+    element: <RequireSession role="PARENT" />,
+    children: [{ element: <CabinetLayout family />, children: [
+      { path: '/parent/schedule', lazy: async () => ({ Component: (await import('@/pages/family')).FamilyCalendar }) },
+      { path: '/parent/finances', lazy: async () => ({ Component: (await import('@/pages/finance')).ParentFinance }) },
+      { path: '/parent', lazy: async () => {
+        const { FamilyHome } = await import('@/pages/family');
+        return { Component: () => <FamilyHome parent /> };
+      } },
+    ] }],
+  },
+  {
+    element: <RequireSession role="TUTOR" />,
+    children: [{
+      element: <CabinetLayout />,
+      children: [
+        { index: true, element: <DashboardPage /> },
+        { path: '/students', element: <StudentsPage /> },
+        { path: '/schedule', lazy: async () => ({ Component: (await import('@/pages/schedule')).SchedulePage }) },
+        { path: '/assignments', lazy: async () => ({ Component: (await import('@/pages/assignments')).AssignmentsPage }) },
+        { path: '/finances', lazy: async () => ({ Component: (await import('@/pages/finance')).FinancePage }) },
+        { path: '/materials', lazy: async () => ({ Component: (await import('@/pages/materials')).MaterialsPage }) },
+        { path: '/materials/bank', lazy: async () => ({ Component: (await import('@/pages/materials')).TaskBankPage }) },
+        { path: '/materials/courses/:courseId', lazy: async () => ({ Component: (await import('@/pages/materials')).CoursePage }) },
+        { path: '/materials/courses/:courseId/tests/:testId', lazy: async () => ({ Component: (await import('@/pages/materials')).TestEditorPage }) },
+        { path: '/analytics', lazy: async () => ({ Component: (await import('@/pages/analytics')).AnalyticsPage }) },
+        { path: '/chats', lazy: async () => ({ Component: (await import('@/pages/chat')).ChatPage }) },
+        { path: '*', element: <SectionPage title="Страница не найдена" /> },
+      ],
+    }],
   },
 ]);
