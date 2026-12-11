@@ -1,6 +1,5 @@
 import { createBrowserRouter } from 'react-router';
 import { DashboardPage } from '@/pages/dashboard';
-import { StudentsPage } from '@/pages/students';
 import { SectionPage } from '@/pages/section';
 import { CabinetLayout } from './layout/cabinet-layout';
 import { RequireSession } from './routing/require-session';
@@ -26,12 +25,13 @@ export const router = createBrowserRouter([
       { path: '/student/schedule', lazy: async () => ({ Component: (await import('@/pages/family')).FamilyCalendar }) },
       { path: '/student/materials', lazy: async () => ({ Component: (await import('@/pages/materials')).PublishedCourses }) },
       { path: '/student/materials/:courseId', lazy: async () => ({ Component: (await import('@/pages/materials')).PublishedCourse }) },
-      { path: '/student/chats', lazy: async () => ({ Component: (await import('@/pages/chat')).ChatPage }) },
+      { path: '/student/notifications', lazy: async () => ({ Component: (await import('@/pages/notifications')).NotificationsPage }) },
     ] }],
   },
   {
     element: <RequireSession role="PARENT" />,
     children: [{ element: <CabinetLayout family />, children: [
+      { path: '/parent/notifications', lazy: async () => ({ Component: (await import('@/pages/notifications')).NotificationsPage }) },
       { path: '/parent/schedule', lazy: async () => ({ Component: (await import('@/pages/family')).FamilyCalendar }) },
       { path: '/parent/finances', lazy: async () => ({ Component: (await import('@/pages/finance')).ParentFinance }) },
       { path: '/parent', lazy: async () => {
@@ -46,7 +46,8 @@ export const router = createBrowserRouter([
       element: <CabinetLayout />,
       children: [
         { index: true, element: <DashboardPage /> },
-        { path: '/students', element: <StudentsPage /> },
+        { path: '/students', lazy: async () => ({ Component: (await import('@/pages/students')).StudentsPage }) },
+        { path: '/students/:studentId', lazy: async () => ({ Component: (await import('@/pages/students')).StudentsPage }) },
         { path: '/schedule', lazy: async () => ({ Component: (await import('@/pages/schedule')).SchedulePage }) },
         { path: '/assignments', lazy: async () => ({ Component: (await import('@/pages/assignments')).AssignmentsPage }) },
         { path: '/finances', lazy: async () => ({ Component: (await import('@/pages/finance')).FinancePage }) },
@@ -55,7 +56,7 @@ export const router = createBrowserRouter([
         { path: '/materials/courses/:courseId', lazy: async () => ({ Component: (await import('@/pages/materials')).CoursePage }) },
         { path: '/materials/courses/:courseId/tests/:testId', lazy: async () => ({ Component: (await import('@/pages/materials')).TestEditorPage }) },
         { path: '/analytics', lazy: async () => ({ Component: (await import('@/pages/analytics')).AnalyticsPage }) },
-        { path: '/chats', lazy: async () => ({ Component: (await import('@/pages/chat')).ChatPage }) },
+        { path: '/notifications', lazy: async () => ({ Component: (await import('@/pages/notifications')).NotificationsPage }) },
         { path: '*', element: <SectionPage title="Страница не найдена" /> },
       ],
     }],

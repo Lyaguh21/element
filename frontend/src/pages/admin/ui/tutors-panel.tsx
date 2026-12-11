@@ -1,3 +1,4 @@
+import { useActionNotification } from '@/shared/lib/use-action-notification';
 import { Alert, Badge, Button, Group, Modal, Paper, Select, SimpleGrid, Stack, Table, Text, TextInput, Title } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -10,6 +11,7 @@ const plans = [{ value: 'BASIC', label: 'Базовый' }, { value: 'PRO', labe
 const number = new Intl.NumberFormat('ru-RU');
 
 export function TutorsPanel() {
+  const notify = useActionNotification();
   const client = useQueryClient();
   const { data, isPending, error } = useQuery({ queryKey: tutorKey, queryFn: () => api<Tutor[]>('admin/tutors'), retry: false });
   const [search, setSearch] = useState('');
@@ -24,15 +26,15 @@ export function TutorsPanel() {
   const create = useMutation({
     mutationFn: (details: { name: string; login: string; plan: Plan }) =>
       api<{ account: Account; temporaryPassword: string }>('admin/tutors', 'POST', details),
-    onSuccess: refresh,
+    onSuccess: () => { notify('Репетитор добавлен'); return refresh(); },
   });
   const plan = useMutation({
     mutationFn: ({ id, plan }: { id: string; plan: Plan }) => api(`admin/tutors/${id}/plan`, 'PUT', { plan }),
-    onSuccess: refresh,
+    onSuccess: () => { notify('Тариф обновлён'); return refresh(); },
   });
   const access = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => api(`admin/tutors/${id}/access`, 'PUT', { enabled }),
-    onSuccess: refresh,
+    onSuccess: () => { notify('Доступ обновлён'); return refresh(); },
   });
 
   return <Stack gap={16}>

@@ -1,3 +1,4 @@
+import { useActionNotification } from '@/shared/lib/use-action-notification';
 import { Group, Paper, Stack, Text, Title, Button, SimpleGrid, Badge, ThemeIcon, UnstyledButton } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -10,6 +11,7 @@ import { lessonCount } from '../model/course-outline';
 import styles from './materials.module.css';
 
 export function MaterialsPage() {
+  const notify = useActionNotification();
   const query = useQuery(coursesQuery);
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -17,6 +19,7 @@ export function MaterialsPage() {
   const create = useMutation({
     mutationFn: createCourse,
     onSuccess: (course) => {
+      notify('Курс создан');
       client.setQueryData(courseQuery(course.id).queryKey, course);
       void client.invalidateQueries(coursesQuery);
       void navigate(`/materials/courses/${course.id}`);

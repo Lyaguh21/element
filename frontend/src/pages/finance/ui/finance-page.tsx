@@ -1,3 +1,5 @@
+import { useActionNotification } from '@/shared/lib/use-action-notification';
+import { lessonKindLabel } from '@/entities/calendar';
 import { Accordion, Alert, Badge, Button, Group, Modal, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Stack, Table, Text, Textarea, TextInput, Title } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -11,17 +13,23 @@ const attendanceLabels = { PRESENT: 'Был', ABSENT: 'Пропустил', EXCU
 const sum = (rows: LedgerRow[], amount: (row: LedgerRow) => number) => rows.reduce((total, row) => total + amount(row), 0);
 
 function useLedgerMutation() {
+  const notify = useActionNotification();
   const client = useQueryClient();
   return useMutation({ mutationFn: ({ row, change }: { row: LedgerRow; change: Parameters<typeof updateLedger>[1] }) => updateLedger(row, change),
+    onSuccess: (_, { change }) => notify({
+      attendance: 'Посещаемость сохранена', charge: 'Начисление сохранено', payment: 'Оплата отмечена',
+      report: 'Сообщение о переводе отправлено', reject: 'Перевод отклонён',
+    }[change.action]),
     onSettled: () => client.invalidateQueries({ queryKey: ['finance'] }) });
 }
 
 function TransferDetails({ value, parent, close }: { value: string; parent?: boolean; close: () => void }) {
   const client = useQueryClient();
+  const notify = useActionNotification();
   const [details, setDetails] = useState(value);
   const save = useMutation({
     mutationFn: updateTransferDetails,
-    onSuccess: async () => { await client.invalidateQueries({ queryKey: ['finance'] }); close(); },
+    onSuccess: async () => { notify('Реквизиты сохранены'); await client.invalidateQueries({ queryKey: ['finance'] }); close(); },
   });
   return <Modal opened onClose={close} centered title="Реквизиты для перевода">
     <Stack>
@@ -56,7 +64,7 @@ function EntryFields({ row, close }: { row: LedgerRow; close: () => void }) {
   const [payer, setPayer] = useState(row.payer);
   const supportsAmount = action === 'payment' ? typeof amount === 'number' && !!paidDate : typeof charge === 'number';
   return <Stack>
-    <Text fw={500}>{row.student} · {row.title}</Text>
+    <Text fw={500}>{row.student} · {lessonKindLabel(row.kind)}</Text>
     <Text size="sm" c="dimmed">Начислено {formatMoney(row.chargeKopecks)} · остаток {formatMoney(remainingAmount(row))}</Text>
     <SegmentedControl aria-label="Что изменить" data={[{ value: 'payment', label: 'Перевод' }, { value: 'charge', label: 'Начисление' }]} value={action} onChange={setAction} />
     {action === 'payment' ? <>
@@ -134,7 +142,7 @@ export function FinancePage() {
                 <Text fw={500}>{items[0].student}</Text><Text>{items.length} зан.</Text><Text fw={500}>{formatMoney(sum(items, remainingAmount))}</Text>
               </Group></Accordion.Control>
               <Accordion.Panel><Stack gap={8}>{items.map((row) => <Group className={styles.details} p={12} key={row.id} justify="space-between">
-                <Stack gap={4}><Text fw={500}>{row.title}</Text><Text c="dimmed" size="xs">{formatWorkDate(row.date, offset)}</Text></Stack>
+                <Stack gap={4}><Text fw={500}>{lessonKindLabel(row.kind)}</Text><Text c="dimmed" size="xs">{formatWorkDate(row.date, offset)}</Text></Stack>
                 <PaymentStatus row={row} /><Text>{formatMoney(remainingAmount(row))}</Text>
                 <Button variant="light" onClick={() => setEntry({ id: row.id })}>Записать перевод</Button>
               </Group>)}</Stack></Accordion.Panel>
@@ -145,10 +153,10 @@ export function FinancePage() {
           <Table.Thead><Table.Tr><Table.Th>Ученик</Table.Th><Table.Th>Занятие</Table.Th>
             <Table.Th>{tab === 'history' ? 'Перевод' : 'Отметка'}</Table.Th><Table.Th /></Table.Tr></Table.Thead>
           <Table.Tbody>{(tab === 'history' ? history : rows).map((row) => <Table.Tr key={row.id}>
-            <Table.Td>{row.student}</Table.Td><Table.Td>{row.title}<Text size="xs" c="dimmed">{formatWorkDate(row.date, offset)}</Text></Table.Td>
+            <Table.Td>{row.student}</Table.Td><Table.Td>{lessonKindLabel(row.kind)}<Text size="xs" c="dimmed">{formatWorkDate(row.date, offset)}</Text></Table.Td>
             <Table.Td>{tab === 'history' ? <>{formatMoney(row.paidKopecks ?? 0)}
               <Text c="dimmed" size="xs">{row.paidAt && dateInMoscow(new Date(row.paidAt))} · {row.payer || 'Банковский перевод'}</Text></>
-              : <Select aria-label={'Посещаемость · ' + row.student + ' · ' + row.title} allowDeselect={false}
+              : <Select aria-label={'Посещаемость · ' + row.student + ' · ' + lessonKindLabel(row.kind)} allowDeselect={false}
                 value={row.attendance ?? 'none'} disabled={action.isPending}
                 data={[{ label: 'Не отмечено', value: 'none' }, ...Object.entries(attendanceLabels).map(([value, label]) => ({ value, label }))]}
                 onChange={(value) => action.mutate({ row, change: { action: 'attendance', value: value === 'none' ? null : value as Attendance } })} />}</Table.Td>
@@ -192,7 +200,7 @@ export function ParentFinance() {
     ].filter(({ items }) => items.length).map(({ label, items }) => <Paper key={label} p={24} className={styles.surface}>
       <Stack gap={12}><Title order={2}>{label}</Title>
         {items.map((row) => <Group key={row.id} justify="space-between" className={styles.details} p={12}>
-          <Stack gap={4}><Text fw={500}>{row.title}</Text><Text size="xs" c="dimmed">
+          <Stack gap={4}><Text fw={500}>{lessonKindLabel(row.kind)}</Text><Text size="xs" c="dimmed">
             {formatWorkDate(row.date, account?.utcOffsetMinutes)} · {row.attendance ? attendanceLabels[row.attendance] : 'Не отмечено'}
           </Text></Stack>
           <PaymentStatus row={row} /><Text>{formatMoney(remainingAmount(row) || row.paidKopecks || 0)}</Text>

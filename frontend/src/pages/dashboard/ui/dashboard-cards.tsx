@@ -62,7 +62,7 @@ export function ScheduleCard({ lessons, pending }: { lessons: ScheduleRow[]; pen
           </Button>
         </Group>
         <Stack gap={0}>
-          {!lessons.length && <Text size="sm" c="dimmed">{pending ? 'Загружаем расписание…' : 'Сегодня нет занятий.'}</Text>}
+          {!lessons.length && <Text size="sm" c="dimmed">{pending ? 'Загружаем расписание…' : 'На сегодня занятий нет.'}</Text>}
           {lessons.map(({ id, title, group, start, end, status, next }, index) => (
             <Fragment key={id}>
               {index > 0 && <Divider />}

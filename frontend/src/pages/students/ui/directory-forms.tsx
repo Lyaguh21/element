@@ -1,4 +1,4 @@
-import { Alert, Button, Divider, Group, Modal, MultiSelect, NumberInput, Select, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Alert, Button, Divider, Group, Modal, MultiSelect, NumberInput, ScrollArea, Select, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import type { FormEvent } from 'react';
 import { useStudentDirectory } from '@/entities/student-directory';
 import type { Student, StudentInput, StudyGroup, TemporaryAccess } from '@/entities/student-directory';
@@ -52,6 +52,7 @@ export function DirectoryForm({ mode, initialGroup, initialStudent, onClose, onS
 
   return (
     <Modal opened onClose={() => { if (!pending) onClose(); }} size={group ? 610 : 928} centered radius="xl" withCloseButton={false}
+      scrollAreaComponent={group ? undefined : ScrollArea.Autosize}
       title={group ? initialGroup ? 'Редактирование группы' : 'Создание группы' : initialStudent ? 'Редактирование ученика' : 'Создание ученика'} classNames={{ content: styles.modal, header: styles.modalHeader, title: styles.modalTitle }}
       padding={24}>
       <Stack key={mode} gap={16} renderRoot={(props) => <form {...props} onSubmit={submit} />} className={styles.form}>

@@ -1,3 +1,4 @@
+import { useActionNotification } from '@/shared/lib/use-action-notification';
 import { Alert, Button, Group, MultiSelect, Paper, Stack, Text, Title } from '@mantine/core';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -9,18 +10,18 @@ import styles from './materials.module.css';
 export function CourseSharing({ course, onChange }: { course: Course; onChange: (updated: Course) => void }) {
   const directory = useDirectoryQuery();
   const [selected, setSelected] = useState(course.studentIds ?? []);
-  const [notice, setNotice] = useState('');
+  const notify = useActionNotification();
   const save = useMutation({
     mutationFn: () => api<{ version: number; studentIds: string[] }>(`learning/courses/${course.id}/enrollment`, 'PUT', {
       version: course.version, studentIds: selected,
     }),
-    onSuccess: ({ studentIds, version }) => { onChange({ ...course, studentIds, version }); setNotice('Участники сохранены'); },
+    onSuccess: ({ studentIds, version }) => { onChange({ ...course, studentIds, version }); notify('Участники сохранены'); },
   });
   const publish = useMutation({
     mutationFn: (published: boolean) => api<{ version: number; published: boolean }>(`learning/courses/${course.id}/publication`, 'PUT', {
       version: course.version, published,
     }),
-    onSuccess: ({ published, version }) => { onChange({ ...course, published, version }); setNotice(published ? 'Материалы опубликованы' : 'Материалы скрыты'); },
+    onSuccess: ({ published, version }) => { onChange({ ...course, published, version }); notify(published ? 'Материалы опубликованы' : 'Материалы скрыты'); },
   });
   const busy = save.isPending || publish.isPending;
   return <Paper className={styles.library}>
@@ -41,7 +42,6 @@ export function CourseSharing({ course, onChange }: { course: Course; onChange: 
         </Button>
         {course.published && <Button variant="light" disabled={busy} onClick={() => publish.mutate(false)}>Скрыть материалы</Button>}
       </Group>
-      {notice && <Text role="status" size="sm">{notice}</Text>}
       {(save.error || publish.error || directory.error) && <Alert color="red" role="alert">{(save.error ?? publish.error ?? directory.error)?.message}</Alert>}
     </Stack>
   </Paper>;

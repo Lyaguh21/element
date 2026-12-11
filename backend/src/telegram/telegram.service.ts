@@ -6,7 +6,7 @@ import { CalendarService } from '../calendar/calendar.service.js';
 import { Database } from '../database.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { Account } from '../generated/prisma/client.js';
-import { telegramText } from './telegram-events.js';
+import { telegramPreference, telegramText } from './telegram-events.js';
 
 const blank = { tokenHash: null, expiresAt: null, candidateChat: null, candidateLabel: null };
 const minute = 60_000;
@@ -54,7 +54,17 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     const link = await this.db.telegramLink.findUnique({ where: { accountId: account.id } });
     return { enabled: true, connected: !!link?.chatId,
       candidate: link?.expiresAt && link.expiresAt > new Date() ? link.candidateLabel : null,
+      preferences: link && { notifyWork: link.notifyWork, notifyLessons: link.notifyLessons, notifyPayments: link.notifyPayments },
     };
+  }
+
+  async setPreference(account: Account, category: 'notifyWork' | 'notifyLessons' | 'notifyPayments', enabled: boolean) {
+    allowed(account);
+    if (!this.configured) throw new ServiceUnavailableException('Бот платформы ещё не настроен');
+    const changed = await this.db.telegramLink.updateMany({
+      where: { accountId: account.id, chatId: { not: null } }, data: { [category]: enabled },
+    });
+    if (!changed.count) throw new ConflictException('Сначала подключите Telegram');
   }
 
   async create(account: Account) {
@@ -139,7 +149,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     let cursor: string | undefined;
     do {
       const page = await this.db.account.findMany({
-        where: { enabled: true, mustChangePassword: false, role: { in: ['TUTOR', 'STUDENT'] }, telegram: { chatId: { not: null } },
+        where: { enabled: true, mustChangePassword: false, role: { in: ['TUTOR', 'STUDENT'] }, telegram: { chatId: { not: null }, notifyLessons: true },
           ...(cursor && { id: { gt: cursor } }) }, orderBy: { id: 'asc' }, take: 50,
       });
       for (const account of page) {
@@ -172,7 +182,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     `;
     for (const item of claimed) {
       const link = await this.db.telegramLink.findFirst({
-        where: { accountId: item.accountId, chatId: { not: null }, account: { enabled: true, mustChangePassword: false } },
+        where: { accountId: item.accountId, chatId: { not: null }, [telegramPreference[item.kind]]: true, account: { enabled: true, mustChangePassword: false } },
         select: { chatId: true },
       });
       if (link?.chatId && telegramText[item.kind] && !(item.kind === 'REMINDER' && Date.now() - item.createdAt.getTime() > 3 * minute)) {

@@ -1,4 +1,20 @@
 services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: element
+      POSTGRES_USER: element
+      POSTGRES_PASSWORD: element
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "element", "-d", "element"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   landing-build:
     build:
       context: ./landing
@@ -16,3 +32,6 @@ services:
         test -f /site/.nojekyll
         rm -rf /output/_next /output/_not-found /output/assets
         cp -R /site/. /output/
+
+volumes:
+  postgres-data:

@@ -45,7 +45,7 @@ export class DirectoryService {
 
   async list(cabinetId: string) {
     const [students, groups] = await this.db.$transaction([
-      this.db.studentProfile.findMany({ where: { cabinetId }, include: studentInclude, orderBy: [{ account: { name: 'asc' } }, { id: 'asc' }] }),
+      this.db.studentProfile.findMany({ where: { cabinetId, deletedAt: null }, include: studentInclude, orderBy: [{ account: { name: 'asc' } }, { id: 'asc' }] }),
       this.db.studyGroup.findMany({ where: { cabinetId }, include: groupInclude, orderBy: [{ name: 'asc' }, { id: 'asc' }] }),
     ]);
     return { students: students.map(studentView), groups: groups.map(groupView) };
@@ -108,9 +108,9 @@ export class DirectoryService {
     });
   }
 
-  async archive(cabinetId: string, id: string, archived: boolean) {
+  async archive(cabinetId: string, id: string, archived: boolean, deletedAt?: Date) {
     return this.db.$transaction(async (tx) => {
-      const students = await tx.studentProfile.updateManyAndReturn({ where: { id, cabinetId }, data: { archived }, select: { parentAccountId: true } });
+      const students = await tx.studentProfile.updateManyAndReturn({ where: { id, cabinetId, deletedAt: null }, data: { archived, deletedAt }, select: { parentAccountId: true } });
       if (!students.length) throw new NotFoundException('Ученик не найден');
       const ids = [id, ...(students[0].parentAccountId ? [students[0].parentAccountId] : [])];
       await tx.account.updateMany({

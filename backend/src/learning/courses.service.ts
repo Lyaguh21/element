@@ -16,8 +16,12 @@ const emptyOutline = { sections: [], unclassified: [] };
 export class CoursesService {
   constructor(private readonly db: Database) {}
 
-  list(cabinetId: string) {
-    return this.db.course.findMany({ where: { cabinetId }, select: fields, orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }] });
+  async list(cabinetId: string) {
+    const courses = await this.db.course.findMany({
+      where: { cabinetId }, select: { ...fields, enrollments: { select: { studentId: true } } },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+    });
+    return courses.map(({ enrollments, ...course }) => ({ ...course, studentIds: enrollments.map(({ studentId }) => studentId) }));
   }
 
   async get(cabinetId: string, id: string) {

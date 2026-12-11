@@ -9,13 +9,14 @@ import styles from './cabinet-layout.module.css';
 
 export function CabinetLayout({ family = false }: { family?: boolean }) {
   const [opened, { open, close }] = useDisclosure();
-  const { key } = useLocation();
+  const { key, pathname } = useLocation();
+  const notificationsPage = ['/notifications', '/student/notifications', '/parent/notifications'].includes(pathname);
 
   return (
     <Box className={styles.layout}>
       <Box component="aside" className={styles.sidebar}><Sidebar /></Box>
       <Box className={styles.workspace}>
-        <Box component="header" className={styles.toolbar} data-family={family || undefined}>
+        <Box component="header" className={styles.toolbar} data-family={family || undefined} data-notifications-page={notificationsPage || undefined}>
           <ActionIcon className={styles.mobileNav} size={44} variant="white" radius="xl"
             onClick={open} aria-label="Открыть навигацию">
             <AssetIcon name="dashboard" />
@@ -27,7 +28,7 @@ export function CabinetLayout({ family = false }: { family?: boolean }) {
       </Box>
       <Drawer opened={opened} onClose={close} title="Навигация" size={244}
         closeButtonProps={{ 'aria-label': 'Закрыть навигацию' }}
-        styles={{ content: { background: 'var(--element-surface)' } }}>
+        styles={{ content: { background: 'var(--element-surface)' }, header: { background: 'var(--mantine-color-white)' } }}>
         <Sidebar onNavigate={close} />
       </Drawer>
     </Box>

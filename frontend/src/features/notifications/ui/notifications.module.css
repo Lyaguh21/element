@@ -1,21 +1,15 @@
 .trigger {
-  position: relative;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  background: var(--element-surface);
   grid-column: 3;
   justify-self: end;
   border-radius: 50%;
 }
 
 .trigger:hover { filter: brightness(.97); }
-
-.trigger[data-empty]::after {
-  content: '';
-  position: absolute;
-  top: 21px;
-  right: 10px;
-  width: 9px;
-  height: 10px;
-  background: var(--element-surface);
-}
 
 .dropdown { max-width: calc(100vw - 24px); background: var(--element-surface); }
 

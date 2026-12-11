@@ -175,6 +175,7 @@ model StudentProfile {
   duration        Int
   format          TuitionFormat
   archived        Boolean           @default(false)
+  deletedAt       DateTime?         @db.Timestamptz
   memberships     StudyGroupMember[]
   deliveries      WorkDelivery[]
   enrollments     CourseEnrollment[]
@@ -431,6 +432,9 @@ model TelegramLink {
   candidateChat   String?   @db.VarChar(22)
   candidateLabel  String?   @db.VarChar(120)
   chatId          String?   @unique @db.VarChar(22)
+  notifyWork      Boolean   @default(true)
+  notifyLessons   Boolean   @default(true)
+  notifyPayments  Boolean   @default(true)
 }
 
 model TelegramNotice {

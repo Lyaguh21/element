@@ -1,0 +1,4 @@
+ALTER TABLE "TelegramLink"
+  ADD COLUMN "notifyWork" BOOLEAN NOT NULL DEFAULT true,
+  ADD COLUMN "notifyLessons" BOOLEAN NOT NULL DEFAULT true,
+  ADD COLUMN "notifyPayments" BOOLEAN NOT NULL DEFAULT true;

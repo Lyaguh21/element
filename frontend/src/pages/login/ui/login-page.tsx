@@ -1,6 +1,6 @@
+import { useActionNotification } from '@/shared/lib/use-action-notification';
 import { Alert, Box, Button, Group, Image, Paper, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { homeFor, replaceSession, sessionQuery, useSignOut } from '@/entities/session';
 import type { Account } from '@/entities/session';
@@ -18,7 +18,7 @@ export function LoginPage() {
   const client = useQueryClient();
   const session = useQuery(sessionQuery);
   const signOut = useSignOut();
-  const [changed, setChanged] = useState(false);
+  const notify = useActionNotification();
   const login = useMutation({
     mutationFn: (values: { login: string; password: string }) => api<Account>('session', 'POST', values),
     onSuccess: (account) => {
@@ -27,12 +27,11 @@ export function LoginPage() {
         return;
       }
       replaceSession(client, account);
-      setChanged(false);
     },
   });
   const update = useMutation({
     mutationFn: (values: { password: string; newPassword: string }) => api('account/password', 'PUT', values),
-    onSuccess: () => { replaceSession(client, null); setChanged(true); login.reset(); },
+    onSuccess: () => { replaceSession(client, null); notify('Пароль обновлён. Войдите с новым паролем.'); login.reset(); },
   });
   if (session.data && !session.data.mustChangePassword) return <Navigate to={safeReturn(state, session.data)} replace />;
 
@@ -43,7 +42,7 @@ export function LoginPage() {
   return <Box component="main" className={styles.page}>
     <Paper className={styles.card} aria-labelledby="login-heading">
       <Stack gap={24}>
-        <Group gap={10} wrap="nowrap">
+        <Group gap={10} wrap="nowrap" justify="center">
           <Image src="/assets/logo.svg" alt="" w={40} h={40} />
           <Text component="span" fz={26} fw={500} lh={1}>Элемент</Text>
         </Group>
@@ -63,17 +62,16 @@ export function LoginPage() {
             if (changing) update.mutate({ password, newPassword: String(fields.get('newPassword') ?? '') });
             else login.mutate({ login: String(fields.get('login') ?? '').trim(), password });
           }} />}>
-          {changed && <Alert color="green" role="status">Пароль обновлён. Войдите с новым паролем.</Alert>}
-          {!changing && <TextInput size="md" name="login" label="Логин"
+          {!changing && <TextInput size="lg" name="login" label="Логин" placeholder="Введите логин"
             autoComplete="username" autoCapitalize="none" spellCheck={false} required withAsterisk={false} maxLength={64} disabled={busy} />}
-          <PasswordInput size="md" visibilityToggleButtonProps={{ 'aria-label': 'Показать или скрыть пароль' }}
+          <PasswordInput size="lg" placeholder={changing ? 'Введите временный пароль' : 'Введите пароль'} visibilityToggleButtonProps={{ 'aria-label': 'Показать или скрыть пароль' }}
             name="password" label={changing ? 'Временный пароль' : 'Пароль'}
             autoComplete="current-password" required withAsterisk={false} maxLength={128} disabled={busy} />
-          {changing && <PasswordInput size="md" visibilityToggleButtonProps={{ 'aria-label': 'Показать или скрыть новый пароль' }}
+          {changing && <PasswordInput size="lg" placeholder="Введите новый пароль" visibilityToggleButtonProps={{ 'aria-label': 'Показать или скрыть новый пароль' }}
             name="newPassword" label="Новый пароль" description="Не менее 12 символов"
             autoComplete="new-password" required withAsterisk={false} minLength={12} maxLength={128} disabled={busy} />}
           {error && <Alert color="red" role="alert">{error.message}</Alert>}
-          <Button type="submit" mt={4} h={48} loading={busy}>{changing ? 'Сохранить пароль' : 'Войти'}</Button>
+          <Button type="submit" mt={4} h={50} loading={busy}>{changing ? 'Сохранить пароль' : 'Войти'}</Button>
           {changing && <Button variant="subtle" disabled={busy} onClick={() => { login.reset(); update.reset(); signOut.mutate(); }}>Войти в другой аккаунт</Button>}
         </Stack>}
       </Stack>

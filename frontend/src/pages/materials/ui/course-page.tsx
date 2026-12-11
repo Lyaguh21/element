@@ -1,3 +1,4 @@
+import { useActionNotification } from '@/shared/lib/use-action-notification';
 import { Alert, Box, Button, Center, Group, Menu, Modal, Paper, SegmentedControl, Stack, Text, Textarea, TextInput, ThemeIcon, Title } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -42,7 +43,7 @@ function CourseEditor({ course }: { course: Course }) {
   const [editing, setEditing] = useState(false);
   const [importing, setImporting] = useState(false);
   const [materialIndex, setMaterialIndex] = useState<number>();
-  const [notice, setNotice] = useState('');
+  const notify = useActionNotification();
   const current = nodeAt(course.outline, selected);
   const currentTitle = current.node?.title ?? current.section?.title;
   const activeLesson = current.node?.type === 'lesson' ? current.node : undefined;
@@ -57,6 +58,7 @@ function CourseEditor({ course }: { course: Course }) {
     mutationFn: saveCourse,
     onSuccess: (updated) => {
       refresh(updated);
+      notify('Курс обновлён');
       setEditing(false);
       setAction(undefined);
       setMaterialIndex(undefined);
@@ -96,7 +98,6 @@ function CourseEditor({ course }: { course: Course }) {
       <Stack gap={4}><Title order={1}>{course.title}</Title><Text size="sm" c="dimmed">{course.subject} · {course.direction}</Text></Stack>
       <Button variant="light" onClick={() => { save.reset(); setEditing(true); }} leftSection={<AssetIcon name="course-edit" />}>Редактировать</Button>
     </Group>
-    {notice && <Text role="status" size="sm">{notice}</Text>}
     <SegmentedControl aria-label="Раздел курса" value={tab} onChange={(value) => setParams(value === 'contents' ? {} : { tab: value })}
       data={[{ value: 'contents', label: 'Содержание' }, { value: 'tests', label: 'Пробники' }, { value: 'participants', label: 'Участники' }]}
       classNames={{ root: styles.segments, indicator: styles.selected }} />
@@ -164,8 +165,9 @@ function CourseEditor({ course }: { course: Course }) {
       onClose={() => setEditing(false)} onSubmit={(metadata) => save.mutate({ ...course, ...metadata })} />}
     {importing && <ArchiveDialog course={course} onClose={() => setImporting(false)} onImport={(updated) => {
       refresh(updated);
+      notify('Курс обновлён');
       setImporting(false);
-      setNotice('Материалы добавлены в курс');
+      notify('Материалы добавлены в курс');
     }} />}
     {!!action && <Modal opened onClose={() => { if (!save.isPending) setAction(undefined); }} centered size={610}
       padding={24} radius="xl" title={currentMaterial ? 'Редактировать материал' : actionTitles[action]}

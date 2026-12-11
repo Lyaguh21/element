@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Req } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { AuthService } from '../auth/auth.service.js';
@@ -46,6 +46,12 @@ export class DirectoryController {
     const role = field(body, 'role', 1, 10);
     if (role !== 'STUDENT' && role !== 'PARENT') throw new BadRequestException('Укажите ученика или родителя');
     return this.directory.resetAccess(cabinet, id, role);
+  }
+
+  @Delete('students/:id')
+  async deleteStudent(@Req() request: Request, @Param('id', ParseUUIDPipe) id: string) {
+    await this.directory.archive(await this.cabinet(request), id, true, new Date());
+    return { deleted: true };
   }
 
   @Post('groups')

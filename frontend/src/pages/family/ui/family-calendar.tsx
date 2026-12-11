@@ -1,7 +1,7 @@
 import { Alert, Badge, Divider, Group, Paper, Stack, Text, Title } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { calendarQuery } from '@/entities/calendar';
+import { lessonKindLabel, calendarQuery } from '@/entities/calendar';
 import { sessionQuery } from '@/entities/session';
 import { formatWorkDate } from '@/entities/work';
 import { moscowOffset, utcOffsetLabel, wallTime } from '@/shared/config/time-zone';
@@ -24,7 +24,7 @@ export function FamilyCalendar() {
         {data?.map(({ key, lesson, date }, index) => <Stack key={key} gap={12}>
           {index > 0 && <Divider />}
           <Group justify="space-between"><Stack gap={3}>
-            <Text fw={500}>{lesson.title}</Text>
+            <Text fw={500}>{lessonKindLabel(lesson.kind)}</Text>
             <Text size="sm" c="dimmed">{formatWorkDate(date, offset)}–{wallTime(new Date(Date.parse(date) + lesson.duration * 60_000), offset).toISOString().slice(11, 16)}</Text>
           </Stack><Badge variant="light" color="ink">{lesson.kind === 'group' ? 'Группа' : 'Индивидуально'}</Badge></Group>
         </Stack>)}

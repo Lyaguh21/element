@@ -69,3 +69,11 @@
   .toolbar { column-gap: 8px; }
   .workspace { gap: 16px; }
 }
+
+.settingsContent, .settingsHeader { background: var(--element-surface); }
+.settingsTitle { font-size: 23px; font-weight: 600; }
+.settingsSection { padding: 16px; background: var(--element-secondary); }
+
+@media (min-width: 861px) {
+  .toolbar[data-notifications-page] { display: none; }
+}

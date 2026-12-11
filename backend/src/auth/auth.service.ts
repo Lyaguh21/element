@@ -103,4 +103,9 @@ export class AuthService {
     const updated = await this.db.account.update({ where: { id: account.id }, data: { utcOffsetMinutes } });
     return publicAccount(updated);
   }
+
+  async changeName(account: Account, name: string) {
+    if (account.role !== 'TUTOR' || account.mustChangePassword) throw new ForbiddenException();
+    return publicAccount(await this.db.account.update({ where: { id: account.id }, data: { name } }));
+  }
 }

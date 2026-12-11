@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { Group, Kbd, Text, UnstyledButton } from '@mantine/core';
-import { Spotlight, spotlight } from '@mantine/spotlight';
+import { createSpotlight, Spotlight } from '@mantine/spotlight';
 import type { SpotlightActionData } from '@mantine/spotlight';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
@@ -19,6 +20,8 @@ export function CabinetSearch() {
   const students = directory?.students ?? [];
   const groups = directory?.groups ?? [];
   const isApple = /Mac|iPhone|iPad/.test(navigator.platform);
+  const [query, setQuery] = useState('');
+  const [[store, spotlight]] = useState(createSpotlight);
   const actions: SpotlightActionData[] = [
     ...navigation.map(({ path, label, icon }) => ({
       id: path,
@@ -57,14 +60,14 @@ export function CabinetSearch() {
         <Group wrap="nowrap" gap={10}>
           <AssetIcon name="search" />
           <Text c="dimmed" size="sm" flex={1} truncate>{placeholder}</Text>
-          <Kbd className={styles.shortcut}>{isApple ? '⌘ K' : 'Ctrl K'}</Kbd>
+          <Group className={styles.shortcut} gap={3} wrap="nowrap" aria-hidden><Kbd size="xs" p="2px 4px">{isApple ? '⌘' : 'Ctrl'}</Kbd><Kbd size="xs" p="2px 4px">K</Kbd></Group>
         </Group>
       </UnstyledButton>
       <Spotlight
-        title="Поиск по кабинету"
-        actions={actions}
-        nothingFound="Ничего не найдено"
-        highlightQuery
+        store={store} aria-label="Поиск по кабинету" query={query} onQueryChange={setQuery} onSpotlightClose={() => setQuery('')}
+        actions={query.trim() ? actions : []}
+        nothingFound={query.trim() ? "Ничего не найдено" : undefined} scrollable={!!query.trim()} maxHeight={360}
+
         filter={(query, actions) => actions.filter((action) =>
           'label' in action && matchesSearch(query, action.label ?? '', action.description ?? '')
         )}

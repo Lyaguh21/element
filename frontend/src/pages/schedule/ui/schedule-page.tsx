@@ -1,20 +1,25 @@
-import { ActionIcon, Alert, Box, Button, Divider, Group, Paper, SegmentedControl, Stack, Text, TextInput, Title } from '@mantine/core';
+import { useActionNotification } from '@/shared/lib/use-action-notification';
+import { ActionIcon, Alert, Box, Button, Divider, Group, Paper, ScrollArea, SegmentedControl, Stack, Text, Title } from '@mantine/core';
+import { DatePickerInput } from '@mantine/dates';
 import ruLocale from '@fullcalendar/core/locales/ru';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import interactionPlugin from '@fullcalendar/interaction';
 import FullCalendar from '@fullcalendar/react';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import { useQuery } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { AssetIcon } from '@/shared/ui/asset-icon';
 import { sessionQuery } from '@/entities/session';
-import { calendarQuery } from '@/entities/calendar';
+import { calendarQuery, useCalendarChanges } from '@/entities/calendar';
+import { financeRangeQuery } from '@/entities/finance';
+import { useDirectoryQuery } from '@/entities/student-directory';
 import type { CalendarOccurrence } from '@/entities/calendar';
 import { absoluteTime, moscowOffset, utcOffsetLabel, wallTime } from '@/shared/config/time-zone';
 import { addDays, dayKey, weekStart } from '../model/calendar-dates';
 import { CalendarSidebar } from './calendar-sidebar';
 import { LessonForm } from './lesson-form';
+import { LessonPreview } from './lesson-preview';
 import styles from './schedule.module.css';
 
 const plugins = [dayGridPlugin, timeGridPlugin, interactionPlugin];
@@ -23,7 +28,9 @@ const monthFormat = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'num
 const weekdayFormat = new Intl.DateTimeFormat('ru-RU', { weekday: 'short', timeZone: 'UTC' });
 
 export function SchedulePage() {
+  const notify = useActionNotification();
   const calendar = useRef<FullCalendar>(null);
+  const viewport = useRef<HTMLDivElement>(null);
   const { data: account } = useQuery(sessionQuery);
   const offset = account?.utcOffsetMinutes ?? moscowOffset;
   const [params, setParams] = useSearchParams();
@@ -33,15 +40,29 @@ export function SchedulePage() {
   });
   const [view, setView] = useState('timeGridWeek');
   const [range, setRange] = useState(() => ({ start: weekStart(date), end: addDays(weekStart(date), 7) }));
-  const [creating, setCreating] = useState<Date>();
+  const [creating, setCreating] = useState<{ date: Date; duration?: number }>();
   const [editing, setEditing] = useState<CalendarOccurrence>();
+  const [preview, setPreview] = useState<string>();
+  const { save } = useCalendarChanges();
   const result = useQuery(calendarQuery(absoluteTime(range.start, offset), absoluteTime(range.end, offset)));
+  const finance = useQuery(financeRangeQuery(absoluteTime(range.start, offset), absoluteTime(range.end, offset)));
+  const { data: directory } = useDirectoryQuery();
   const occurrences = result.data ?? [];
   const week = weekStart(date);
   const weekFrom = absoluteTime(week, offset);
   const weekUntil = absoluteTime(addDays(week, 7), offset);
   const weekResult = useQuery(calendarQuery(weekFrom, weekUntil));
   const focusId = params.get('item');
+
+  useEffect(() => {
+    if (view === 'dayGridMonth') return;
+    const scroller = viewport.current;
+    const slot = scroller?.querySelector('[data-time="14:00:00"]');
+    const header = scroller?.querySelector('.fc-scrollgrid-section-header');
+    if (scroller && slot && header) {
+      scroller.scrollTop += slot.getBoundingClientRect().top - scroller.getBoundingClientRect().top - header.getBoundingClientRect().height;
+    }
+  }, [view]);
 
   function navigate(date: Date) {
     setDate(date);
@@ -64,25 +85,21 @@ export function SchedulePage() {
   return <Stack gap={20}>
     <Group justify="space-between">
       <Stack gap={4}><Title order={1}>Расписание</Title><Text size="xs" c="dimmed">{utcOffsetLabel(offset)}</Text></Stack>
-      <Button onClick={() => setCreating(new Date(`${dayKey(date)}T18:00+03:00`))}>Добавить занятие +</Button>
+      <Button onClick={() => setCreating({ date: absoluteTime(new Date(`${dayKey(date)}T18:00Z`), offset) })}>Добавить занятие +</Button>
     </Group>
     <Box className={styles.layout}>
-      <Paper className={styles.surface} p={16} miw={0}>
-        <Stack gap={12}>
+      <Paper className={styles.calendarPanel} p={16} miw={0}>
+        <Stack gap={12} h="100%">
           <Group justify="space-between" gap={8}>
             <Group gap={6}>
-              <ActionIcon className={styles.secondary} variant="subtle" size={36} aria-label="Предыдущий период" onClick={() => step(-1)}><AssetIcon name="chevron-left" /></ActionIcon>
-              <ActionIcon className={styles.secondary} variant="subtle" size={36} aria-label="Следующий период" onClick={() => step(1)}><AssetIcon name="chevron-right" /></ActionIcon>
-              <Button variant="subtle" className={styles.secondary} onClick={() => navigate(wallTime(new Date(), offset))}>Сегодня</Button>
-              <Box className={styles.dateJump}>
-                <Text size="sm" fw={500}>{periodLabel}</Text>
-                <AssetIcon name="chevron-down" />
-                <TextInput aria-label="Перейти к дате" type="date" value={dayKey(date)} onClick={(event) => {
-                  try { event.currentTarget.showPicker(); } catch { /* native control remains available */ }
-                }} onChange={(event) => {
-                  if (event.currentTarget.value) navigate(new Date(`${event.currentTarget.value}T12:00Z`));
+              <ActionIcon className={styles.secondary} variant="subtle" size={44} radius="md" aria-label="Предыдущий период" onClick={() => step(-1)}><AssetIcon name="chevron-left" /></ActionIcon>
+              <ActionIcon className={styles.secondary} variant="subtle" size={44} radius="md" aria-label="Следующий период" onClick={() => step(1)}><AssetIcon name="chevron-right" /></ActionIcon>
+              <Button variant="subtle" h={44} radius="md" className={styles.secondary} onClick={() => navigate(wallTime(new Date(), offset))}>Сегодня</Button>
+              <DatePickerInput aria-label="Перейти к дате" value={dayKey(date)} valueFormatter={() => periodLabel} locale="ru"
+                variant="unstyled" rightSection={<AssetIcon name="chevron-down" />} rightSectionPointerEvents="none"
+                classNames={{ input: styles.dateJump }} onChange={(selected) => {
+                  if (selected) navigate(new Date(`${selected}T12:00Z`));
                 }} />
-              </Box>
             </Group>
             <SegmentedControl aria-label="Вид календаря" value={view} onChange={(value) => {
               calendar.current?.getApi().changeView(value, date);
@@ -92,11 +109,33 @@ export function SchedulePage() {
           </Group>
           {result.error && <Alert color="red" role="alert">{result.error.message}
             <Button mt={8} variant="light" onClick={() => { void result.refetch(); }}>Повторить</Button></Alert>}
-          <Box className={styles.calendarViewport}>
+          <ScrollArea className={styles.calendarViewport} viewportRef={viewport} type="auto" scrollbarSize={10}
+            classNames={{ thumb: styles.scrollThumb }} aria-label="Сетка расписания">
             <Box className={styles.calendar} data-view={view}>
               <FullCalendar ref={calendar} plugins={plugins} locale={ruLocale} timeZone="UTC" initialView="timeGridWeek" initialDate={date}
-                firstDay={1} headerToolbar={false} allDaySlot={false} eventInteractive slotDuration="01:00:00" snapDuration="00:15:00"
-                scrollTime="14:00:00" scrollTimeReset={false} height={772} dayMaxEvents={3}
+                firstDay={1} headerToolbar={false} allDaySlot={false} eventInteractive slotDuration="00:30:00" slotLabelInterval="00:30:00" snapDuration="00:15:00"
+                height="auto" stickyHeaderDates dayMaxEvents={3}
+                selectable={view !== 'dayGridMonth'} unselectAuto={false}
+                editable={!save.isPending && view !== 'dayGridMonth'} eventDurationEditable={false}
+                selectAllow={({ start, end }) => {
+                  const minutes = (end.getTime() - start.getTime()) / 60_000;
+                  return minutes <= 360 && dayKey(start) === dayKey(new Date(end.getTime() - 1));
+                }}
+                select={({ start, end }) => {
+                  setPreview(undefined);
+                  setCreating({ date: absoluteTime(start, offset), duration: (end.getTime() - start.getTime()) / 60_000 });
+                }}
+                eventDragStart={() => setPreview(undefined)}
+                eventDrop={({ event, revert }) => {
+                  const item = occurrences.find(({ key }) => key === event.id);
+                  if (!item || !event.start || event.allDay || Date.parse(item.date) <= Date.now() || absoluteTime(event.start, offset).getTime() <= Date.now()) {
+                    revert();
+                    return;
+                  }
+                  const { lesson, originalAt, series } = item;
+                  save.mutate({ ...lesson, start: absoluteTime(event.start, offset).toISOString(), weekly: false,
+                    originalAt: series ? originalAt : undefined }, { onSuccess: () => notify('Занятие перенесено'), onError: (error) => { revert(); notify(error.message, 'error'); } });
+                }}
                 slotLabelFormat={{ hour: '2-digit', minute: '2-digit', hour12: false }}
                 dayHeaderClassNames={({ date: column }) => dayKey(column) === dayKey(date) ? [styles.selectedDay] : []
                 } dayCellClassNames={({ date: column }) => dayKey(column) === dayKey(date) ? [styles.selectedDay] : []}
@@ -105,26 +144,35 @@ export function SchedulePage() {
                   <Text className={styles.dayNumber} fw={600} fz={20}>{String(column.getUTCDate()).padStart(2, '0')}</Text>
                 </Stack>}
                 datesSet={({ start, end }) => setRange({ start, end })}
-                dateClick={({ date: start, allDay }) => setCreating(allDay ? new Date(`${dayKey(start)}T18:00+03:00`) : absoluteTime(start, offset))}
+                dateClick={({ date: start, allDay }) => {
+                  if (allDay) setCreating({ date: absoluteTime(new Date(`${dayKey(start)}T18:00Z`), offset) });
+                }}
                 events={occurrences.map(({ key, lesson, date }) => ({
-                  id: key, title: lesson.title, start: wallTime(new Date(date), offset),
+                  id: key, title: (lesson.kind === 'group' ? directory?.groups : directory?.students)?.find(({ id }) => id === lesson.recipient)?.name ?? (lesson.kind === 'trial' ? 'Пробное занятие' : 'Занятие'), start: wallTime(new Date(date), offset),
                   end: wallTime(new Date(Date.parse(date) + lesson.duration * 60_000), offset),
                   classNames: [styles.event, ...(lesson.kind === 'group' ? [styles.groupEvent] : []),
                     ...(focusId === key || focusId === lesson.id ? [styles.activeEvent] : [])],
                 }))}
-                eventContent={({ event, timeText }) => {
-                  return <Stack className={styles.eventContent} gap={2}>
-                    {!event.allDay && <Text fz={11} lh={1.2} c="dimmed" className={styles.eventTime}>{timeText.replace(/\s*-\s*/, "–")}</Text>}
-                    <Text fz={12} lh={1.2} fw={500} lineClamp={2}>{event.title}</Text>
-                  </Stack>;
+                eventContent={({ event }) => {
+                  const item = occurrences.find(({ key }) => key === event.id);
+                  if (!item) return event.title;
+                  const rows = finance.data?.rows.filter((row) => row.lessonId === item.lesson.id && Date.parse(row.originalAt) === Date.parse(item.originalAt)) ?? [];
+                  const group = item.lesson.kind === 'group' ? directory?.groups.find(({ id }) => id === item.lesson.recipient) : undefined;
+                  const student = item.lesson.kind === 'student' ? directory?.students.find(({ id }) => id === item.lesson.recipient) : undefined;
+                  const members = group ? directory?.students.filter(({ id, archived }) => !archived && group.memberIds.includes(id)) ?? [] : [];
+                  return <LessonPreview key={item.key} item={item} rows={rows} compact={view === 'dayGridMonth'}
+                    recipient={group?.name ?? student?.name} members={members} price={student?.price} ready={finance.isSuccess} offset={offset}
+                    opened={preview === item.key && !creating && !editing}
+                    onOpen={() => setPreview(item.key)} onClose={() => setPreview((open) => open === item.key ? undefined : open)}
+                    onEdit={() => setEditing(item)} />;
                 }}
                 eventClick={({ event }) => {
                   const item = occurrences.find(({ key }) => key === event.id);
-                  if (item) setEditing(item);
+                  if (item) setPreview(item.key);
                 }}
               />
             </Box>
-          </Box>
+          </ScrollArea>
           <Divider />
           <Group justify="space-between" gap={10}>
             <Text size="sm" fw={500}>Занятий за неделю: {weekResult.data?.length ?? '—'}</Text>
@@ -135,10 +183,11 @@ export function SchedulePage() {
           </Group>
         </Stack>
       </Paper>
-      <CalendarSidebar selected={date} onSelect={navigate} />
+      <CalendarSidebar selected={date} today={wallTime(new Date(), offset)} onSelect={navigate} />
     </Box>
-    {(creating || editing) && <LessonForm date={editing ? new Date(editing.date) : creating!} current={editing} onClose={() => {
+    {(creating || editing) && <LessonForm date={editing ? new Date(editing.date) : creating!.date} selectedDuration={creating?.duration} current={editing} onClose={() => {
       setCreating(undefined); setEditing(undefined);
+      calendar.current?.getApi().unselect();
       if (focusId) setParams({});
     }} />}
   </Stack>;

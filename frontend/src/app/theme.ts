@@ -1,4 +1,4 @@
-import { Button, createTheme, DEFAULT_THEME } from '@mantine/core';
+import { Button, createTheme, DEFAULT_THEME, Input, SegmentedControl } from '@mantine/core';
 import type { CSSVariablesResolver } from '@mantine/core';
 
 const palette = {
@@ -28,7 +28,9 @@ export const theme = createTheme({
   defaultRadius: 'md',
   radius: { md: '16px', xl: '24px' },
   components: {
+    Input: Input.extend({ classNames: { input: 'element-field' } }),
     Button: Button.extend({ defaultProps: { h: 44, px: 16, fw: 500 } }),
+    SegmentedControl: SegmentedControl.extend({ defaultProps: { withItemsBorders: false } }),
   },
 });
 

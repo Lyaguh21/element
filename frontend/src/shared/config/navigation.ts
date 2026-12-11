@@ -6,5 +6,4 @@ export const navigation = [
   { path: '/assignments', label: 'Работы', icon: 'checkbox' },
   { path: '/finances', label: 'Финансы', icon: 'wallet' },
   { path: '/analytics', label: 'Аналитика', icon: 'analytics' },
-  { path: '/chats', label: 'Чаты групп', icon: 'message' },
 ] as const;

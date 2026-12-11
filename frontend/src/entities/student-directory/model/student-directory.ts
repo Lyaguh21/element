@@ -43,7 +43,11 @@ export function useStudentDirectory() {
   const archive = useMutation({
     mutationFn: ({ id, archived }: { id: string; archived: boolean }) =>
       api(`directory/students/${id}/archive`, 'PUT', { archived }),
-    onSuccess: refresh,
+    onSuccess: () => Promise.all([refresh(), client.invalidateQueries({ queryKey: ['finance'] }), client.invalidateQueries({ queryKey: ['calendar'] })]),
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => api(`directory/students/${id}`, 'DELETE'),
+    onSuccess: () => Promise.all([refresh(), client.invalidateQueries({ queryKey: ['finance'] }), client.invalidateQueries({ queryKey: ['calendar'] })]),
   });
   const resetAccess = useMutation({
     mutationFn: ({ id, role }: { id: string; role: TemporaryAccess['role'] }) =>
@@ -51,5 +55,5 @@ export function useStudentDirectory() {
     onSuccess: refresh,
   });
 
-  return { query, createStudent, saveGroup, archive, resetAccess, students: query.data?.students ?? [], groups: query.data?.groups ?? [] };
+  return { query, createStudent, saveGroup, archive, remove, resetAccess, students: query.data?.students ?? [], groups: query.data?.groups ?? [] };
 }

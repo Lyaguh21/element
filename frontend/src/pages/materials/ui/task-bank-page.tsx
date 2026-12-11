@@ -1,3 +1,4 @@
+import { useActionNotification } from '@/shared/lib/use-action-notification';
 import { Alert, Anchor, Badge, Button, Code, Group, Image, Modal, Paper, SimpleGrid, Stack, Table, Text, Textarea, TextInput, Title } from '@mantine/core';
 import { FileInput } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
@@ -19,7 +20,7 @@ function BankImport({ close, saved }: { close: () => void; saved: (count: number
   const [text, setText] = useState('');
   const [archive, setArchive] = useState<File | null>(null);
   const [source, setSource] = useState<File | Record<string, unknown>>();
-  const [copy, setCopy] = useState('');
+  const notify = useActionNotification();
   const prompts = useQuery(promptsQuery);
   const preview = useMutation({
     mutationFn: async () => {
@@ -48,11 +49,10 @@ function BankImport({ close, saved }: { close: () => void; saved: (count: number
           onChange={(file) => { setArchive(file); setSource(undefined); preview.reset(); }} flex={1} />
         <Button variant="light" mt="auto" disabled={!prompts.data} onClick={async () => {
           if (!prompts.data) return;
-          try { await navigator.clipboard.writeText(prompts.data.bankImport); setCopy('Промпт скопирован'); }
-          catch { setCopy('Не удалось скопировать промпт'); }
+          try { await navigator.clipboard.writeText(prompts.data.bankImport); notify('Промпт скопирован'); }
+          catch { notify('Не удалось скопировать промпт', 'error'); }
         }}>Скопировать промпт</Button>
       </Group>
-      {copy && <Text size="sm" role="status">{copy}</Text>}
       {!archive && <Textarea label="Или вставьте исходный JSON" autosize minRows={5} maxRows={12} value={text} disabled={busy}
         onChange={(event) => { setText(event.currentTarget.value); setSource(undefined); preview.reset(); }} />}
       {error && <Alert color="red" role="alert" title={error.message}>
@@ -115,7 +115,7 @@ export function TaskBankPage() {
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string>();
-  const [notice, setNotice] = useState('');
+  const notify = useActionNotification();
   const query = useQuery({
     queryKey: ['bank', 'rows', debounced, offset], retry: false,
     queryFn: () => api<{ items: BankRow[]; next: number | null }>('learning/bank?' + new URLSearchParams({ search: debounced, offset: String(offset) })),
@@ -126,7 +126,6 @@ export function TaskBankPage() {
     <Paper className={styles.library}><Stack gap={16}>
       <TextInput label="Поиск по банку" placeholder="Предмет, тема, условие или ID" value={search} maxLength={140} leftSection={<AssetIcon name="search" />}
         onChange={(event) => { setSearch(event.currentTarget.value); setOffset(0); }} />
-      {notice && <Text role="status">{notice}</Text>}
       {query.isPending && <Text role="status">Загружаем банк…</Text>}
       {query.error && <Alert color="red" role="alert">{query.error.message}</Alert>}
       {query.isSuccess && !query.data.items.length && <Text size="sm" c="dimmed">Заданий по этому запросу нет.</Text>}
@@ -144,7 +143,7 @@ export function TaskBankPage() {
       </Group>}
     </Stack></Paper>
     {open && <BankImport close={() => setOpen(false)} saved={(count) => {
-      setOpen(false); setNotice('Заданий импортировано: ' + count); setOffset(0); void client.invalidateQueries({ queryKey: ['bank'] });
+      setOpen(false); notify('Заданий импортировано: ' + count); setOffset(0); void client.invalidateQueries({ queryKey: ['bank'] });
     }} />}
     {selected && <TaskPreview id={selected} close={() => setSelected(undefined)} />}
   </Stack>;

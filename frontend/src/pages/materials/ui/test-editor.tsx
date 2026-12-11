@@ -1,3 +1,4 @@
+import { useActionNotification } from '@/shared/lib/use-action-notification';
 import { ActionIcon, Alert, Badge, Box, Button, Checkbox, Group, Modal, NumberInput, Paper, Radio, Select, Stack, Text, Textarea, TextInput, Title, UnstyledButton } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -48,7 +49,7 @@ function ImportDraft({ ai, onClose, onAppend }: { ai: boolean; onClose: () => vo
   const [json, setJson] = useState('');
   const [source, setSource] = useState('');
   const [instructions, setInstructions] = useState('Создай тест из пяти вопросов по материалу.');
-  const [copied, setCopied] = useState('');
+  const notify = useActionNotification();
   const prompts = useQuery({ ...promptsQuery, enabled: !ai });
   const run = useMutation({ mutationFn: async () => {
     if (ai) return testGenerate(source, instructions);
@@ -68,10 +69,9 @@ function ImportDraft({ ai, onClose, onAppend }: { ai: boolean; onClose: () => vo
         <Button variant="light" w="fit-content" disabled={!prompts.data} leftSection={<AssetIcon name="course-copy" />}
           onClick={async () => {
             if (!prompts.data) return;
-            try { await navigator.clipboard.writeText(prompts.data.testDraft); setCopied('Промпт скопирован'); }
-            catch { setCopied('Не удалось скопировать промпт'); }
+            try { await navigator.clipboard.writeText(prompts.data.testDraft); notify('Промпт скопирован'); }
+            catch { notify('Не удалось скопировать промпт', 'error'); }
           }}>Скопировать промпт</Button>
-        {copied && <Text size="xs" role="status">{copied}</Text>}
       </>}
       {run.error && <EditorError error={run.error} />}
       <Group justify="flex-end">
@@ -105,16 +105,15 @@ function Editor({ initial }: { initial: CourseTest }) {
   const [draft, setDraft] = useState(initial);
   const [selected, setSelected] = useState(0);
   const [dialog, setDialog] = useState<'import' | 'ai'>();
-  const [saved, setSaved] = useState(false);
+  const notify = useActionNotification();
   const plan = useQuery(planQuery);
   const save = useMutation({ mutationFn: saveTest, onSuccess: (updated) => {
-    setDraft(updated); setSaved(true);
+    setDraft(updated); notify('Пробник сохранён');
     client.setQueryData(testQuery(updated.courseId, updated.id).queryKey, updated);
     void client.invalidateQueries({ queryKey: testsQuery(updated.courseId).queryKey, exact: true });
   } });
 
   function change(patch: Partial<CourseTest>) {
-    setSaved(false);
     setDraft((previous) => ({ ...previous, ...patch }));
   }
 
@@ -139,7 +138,6 @@ function Editor({ initial }: { initial: CourseTest }) {
       <Button onClick={() => save.mutate(draft)} loading={save.isPending} disabled={!draft.questions.length}>Сохранить тест</Button>
     </Group>
     {save.error && <EditorError error={save.error} />}
-    {saved && <Text role="status" size="sm">Пробник сохранён</Text>}
     <Paper className={styles.library}>
       <Group gap={12} align="flex-end">
         <TextInput label="Название" value={draft.title} onChange={(event) => change({ title: event.currentTarget.value })} maxLength={160} flex={2} miw={150} />

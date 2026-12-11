@@ -1,0 +1,1 @@
+ALTER TABLE "StudentProfile" ADD COLUMN "deletedAt" TIMESTAMPTZ;

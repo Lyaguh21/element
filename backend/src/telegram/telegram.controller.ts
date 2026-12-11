@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Headers, HttpCode, Post, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Headers, HttpCode, Patch, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { AuthService } from '../auth/auth.service.js';
 import { sessionToken } from '../auth/session-http.js';
@@ -13,6 +13,16 @@ export class TelegramController {
   @Get()
   async status(@Req() request: Request) {
     return this.telegram.status(await this.auth.authenticate(sessionToken(request)));
+  }
+
+  @Patch('preferences')
+  async preferences(@Req() request: Request, @Body() body: unknown) {
+    const account = await this.auth.authenticate(sessionToken(request));
+    if (!body || typeof body !== 'object' || !('category' in body) || !('enabled' in body)
+      || (body.category !== 'notifyWork' && body.category !== 'notifyLessons' && body.category !== 'notifyPayments')
+      || typeof body.enabled !== 'boolean') throw new BadRequestException('Укажите категорию и состояние уведомлений');
+    await this.telegram.setPreference(account, body.category, body.enabled);
+    return { enabled: body.enabled };
   }
 
   @Post('link')

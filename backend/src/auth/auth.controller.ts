@@ -76,4 +76,10 @@ export class AuthController {
     }
     return this.auth.changeTimeZone(account, value);
   }
+
+  @Put('account/name')
+  async changeName(@Req() request: Request, @Body() body: unknown) {
+    const account = await this.auth.authenticate(sessionToken(request));
+    return this.auth.changeName(account, field(body, 'name', 2, 120));
+  }
 }

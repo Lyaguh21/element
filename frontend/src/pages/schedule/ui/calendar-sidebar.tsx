@@ -6,8 +6,8 @@ import styles from './schedule.module.css';
 
 const monthLabel = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const dayLabel = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'full', timeZone: 'UTC' });
-export function CalendarSidebar({ selected, onSelect }: {
-  selected: Date; onSelect: (date: Date) => void;
+export function CalendarSidebar({ selected, today, onSelect }: {
+  selected: Date; today: Date; onSelect: (date: Date) => void;
 }) {
   const [monthOffset, setMonthOffset] = useState(0);
   const month = new Date(Date.UTC(selected.getUTCFullYear(), selected.getUTCMonth() + monthOffset, 1));
@@ -31,9 +31,11 @@ export function CalendarSidebar({ selected, onSelect }: {
           {['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map((day) => <Text key={day} ta="center" c="dimmed" size="xs">{day}</Text>)}
           {days.map((day) => <UnstyledButton key={dayKey(day)} className={styles.miniDay}
             aria-label={dayLabel.format(day)} aria-pressed={dayKey(day) === dayKey(selected)}
+            aria-current={dayKey(day) === dayKey(today) ? 'date' : undefined}
+            data-edge={day.getUTCDay() === 1 ? 'start' : day.getUTCDay() === 0 ? 'end' : undefined}
             data-other={day.getUTCMonth() !== month.getUTCMonth() || undefined}
             data-week={dayKey(weekStart(day)) === dayKey(weekStart(selected)) || undefined}
-            onClick={() => { setMonthOffset(0); onSelect(day); }}>{day.getUTCDate()}</UnstyledButton>)}
+            onClick={() => { setMonthOffset(0); onSelect(day); }}><Text component="span" size="xs" className={styles.miniDate}>{day.getUTCDate()}</Text></UnstyledButton>)}
         </Box>
       </Stack>
     </Paper>

@@ -1,0 +1,7 @@
+.panel { padding: 24px; border-radius: var(--mantine-radius-xl); background: var(--element-surface); }
+.icon { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 44px; border-radius: 16px; background: var(--element-accent); }
+.status { width: fit-content; background: var(--element-secondary); color: var(--element-ink); text-transform: none; font-weight: 400; letter-spacing: 0; }
+.track[data-checked], input:checked + .track { background: var(--element-accent); border-color: var(--element-accent); }
+input:checked + .track .thumb { background: var(--element-ink); border-color: var(--element-ink); }
+.modal { background: var(--element-surface); }
+.steps { padding: 16px; background: var(--element-secondary); border-radius: 16px; }

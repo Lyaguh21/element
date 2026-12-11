@@ -1,3 +1,4 @@
+import { useActionNotification } from '@/shared/lib/use-action-notification';
 import { Alert, Badge, Button, Group, Modal, MultiSelect, NumberInput, Paper, SegmentedControl, Select, Stack, Switch, Table, Text, Textarea, TextInput, Title } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -12,11 +13,11 @@ import styles from './assignments.module.css';
 
 const filters = [{ value: 'review', label: 'На проверку' }, { value: 'assigned', label: 'Назначены' }, { value: 'checked', label: 'Проверены' }, { value: 'all', label: 'Все' }];
 
-function IssueDialog({ onClose, onIssued }: { onClose: () => void; onIssued: (count: number) => void }) {
+function IssueDialog({ onClose, onIssued, studentId }: { onClose: () => void; onIssued: (count: number) => void; studentId?: string | null }) {
   const { data: directory, error: directoryError } = useDirectoryQuery();
   const { data: templates, error: templateError } = useQuery(workTemplates);
   const [testId, setTestId] = useState<string | null>(null);
-  const [targets, setTargets] = useState<string[]>([]);
+  const [targets, setTargets] = useState<string[]>(studentId ? ['s:' + studentId] : []);
   const [date, setDate] = useState('');
   const [timed, setTimed] = useState(false);
   const issue = useMutation({ mutationFn: issueWork, onSuccess: ({ recipients }) => onIssued(recipients) });
@@ -59,6 +60,7 @@ function ReviewDialog({ id, close }: { id: string; close: () => void }) {
 }
 
 function ReviewForm({ id, close }: { id: string; close: () => void }) {
+  const notify = useActionNotification();
   const client = useQueryClient();
   const { data: detail } = useQuery(teacherDetail(id));
   const plan = useQuery(planQuery);
@@ -66,12 +68,13 @@ function ReviewForm({ id, close }: { id: string; close: () => void }) {
   const [feedback, setFeedback] = useState(detail?.feedback ?? '');
   const [repeatQuestions, setRepeatQuestions] = useState<string[]>([]);
   const repeat = useMutation({ mutationFn: () => issueRetake(id, repeatQuestions.map(Number)),
-    onSuccess: () => client.invalidateQueries(teacherWorks) });
+    onSuccess: () => { notify('Повторная работа доступна ученику'); return client.invalidateQueries(teacherWorks); } });
   const save = useMutation({
     mutationFn: ({ version, score }: { version: number; score: number }) => reviewWork(id, version, score, feedback.trim()),
     onSuccess: (result) => {
       client.setQueryData(teacherDetail(id).queryKey, result);
       void client.invalidateQueries(teacherWorks);
+      notify('Проверка сохранена');
       close();
     },
   });
@@ -112,7 +115,6 @@ function ReviewForm({ id, close }: { id: string; close: () => void }) {
             data={detail.questions.map(({ text }, index) => ({ value: String(index), label: `${index + 1}. ${text.slice(0, 90)}` }))}
             value={repeatQuestions} onChange={setRepeatQuestions} />
           {repeat.error && <Alert color="red" role="alert">{repeat.error.message}</Alert>}
-          {repeat.isSuccess && <Text role="status" size="sm">Повторная работа доступна ученику.</Text>}
           <Button variant="light" w="fit-content" loading={repeat.isPending} onClick={() => repeat.mutate()}>Выдать повторно</Button>
         </Stack>
       </Paper>}
@@ -137,9 +139,9 @@ export function AssignmentsPage() {
   const { data: account } = useQuery(sessionQuery);
   const query = useQuery(teacherWorks);
   const [filter, setFilter] = useState('review');
-  const [issue, setIssue] = useState(false);
+  const [issue, setIssue] = useState(!!params.get('student'));
   const selected = params.get('item');
-  const [notice, setNotice] = useState('');
+  const notify = useActionNotification();
   const shown = (query.data ?? []).filter((row) =>
     filter === 'all' || (filter === 'review' && row.submittedAt && !row.reviewedAt)
     || (filter === 'assigned' && !row.submittedAt) || (filter === 'checked' && row.reviewedAt));
@@ -149,7 +151,6 @@ export function AssignmentsPage() {
       <Stack gap={4}><Title order={1}>Работы</Title><Text size="sm" c="dimmed">Выдавайте работы и проверяйте ответы учеников.</Text></Stack>
       <Button onClick={() => setIssue(true)}>Выдать работу</Button>
     </Group>
-    {notice && <Text role="status" size="sm">{notice}</Text>}
     <Paper className={styles.panel}>
       <Stack gap={16}>
         <Group justify="space-between"><Title order={2}>{filters.find(({ value }) => value === filter)?.label}</Title>
@@ -174,8 +175,9 @@ export function AssignmentsPage() {
         </Table></Table.ScrollContainer>}
       </Stack>
     </Paper>
-    {issue && <IssueDialog onClose={() => setIssue(false)} onIssued={(count) => {
-      setIssue(false); setFilter('assigned'); setNotice(`Работа выдана. Получателей: ${count}`); void client.invalidateQueries(teacherWorks);
+    {issue && <IssueDialog studentId={params.get('student')} onClose={() => { setIssue(false); if (params.has('student')) setParams({}); }} onIssued={(count) => {
+      if (params.has('student')) setParams({});
+      setIssue(false); setFilter('assigned'); notify(`Работа выдана. Получателей: ${count}`); void client.invalidateQueries(teacherWorks);
     }} />}
     {selected && <ReviewDialog key={selected} id={selected} close={() => setParams({})} />}
   </Stack>;
