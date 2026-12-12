@@ -21,6 +21,7 @@ enum Plan {
 }
 
 model Cabinet {
+  aiLimit Int?
   id        String    @id @default(uuid()) @db.Uuid
   name      String    @db.VarChar(120)
   createdAt DateTime  @default(now()) @db.Timestamptz
@@ -133,11 +134,13 @@ model CourseAsset {
   courseId String @db.Uuid
   course   Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
   path     String @db.VarChar(500)
-  contents Bytes
+  contents Bytes?
+  objectKey String?
 
   @@id([courseId, path])
 }
 model CourseTest {
+  isHomework Boolean @default(false)
   id              String    @id @default(uuid()) @db.Uuid
   courseId        String    @db.Uuid
   course          Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
@@ -248,6 +251,8 @@ model WorkAssignment {
 }
 
 model WorkDelivery {
+  homeworkId String? @db.Uuid
+  @@unique([studentId, homeworkId])
   id           String         @id @default(uuid()) @db.Uuid
   cabinetId    String         @db.Uuid
   assignmentId String         @db.Uuid
@@ -329,6 +334,8 @@ model BankAsset {
   @@id([packId, path])
 }
 model CourseEnrollment {
+  completed String[] @default([])
+  lastActivity DateTime? @db.Timestamptz
   cabinetId String         @db.Uuid
   courseId  String         @db.Uuid
   studentId String         @db.Uuid

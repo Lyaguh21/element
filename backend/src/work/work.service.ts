@@ -1,32 +1,71 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Database } from '../database.js';
-import type { Account, Prisma, WorkPurpose } from '../generated/prisma/client.js';
-import { validateTestDraft } from '../learning/import-contracts.js';
-import type { DraftQuestion } from '../learning/import-contracts.js';
-import { gradeWork, maximumScore, readAnswers } from './work-scoring.js';
-import type { Answer } from './work-scoring.js';
-import { queueTelegram } from '../telegram/telegram-events.js';
-import { OpenRouter } from '../learning/openrouter.js';
+import { metered } from "../learning/ai-limit.js";
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { Database } from "../database.js";
+import type {
+  Account,
+  Prisma,
+  WorkPurpose,
+} from "../generated/prisma/client.js";
+import { validateTestDraft } from "../learning/import-contracts.js";
+import type { DraftQuestion } from "../learning/import-contracts.js";
+import { gradeWork, maximumScore, readAnswers } from "./work-scoring.js";
+import type { Answer } from "./work-scoring.js";
+import { queueTelegram } from "../telegram/telegram-events.js";
+import { OpenRouter } from "../learning/openrouter.js";
 
-const include = { assignment: true, root: { select: { assignmentId: true } }, student: { select: { account: { select: { name: true } } } } } as const;
+const include = {
+  assignment: true,
+  root: { select: { assignmentId: true } },
+  student: { select: { account: { select: { name: true } } } },
+} as const;
 type Delivery = Prisma.WorkDeliveryGetPayload<{ include: typeof include }>;
 
 function cutoff({ assignment, startedAt }: Delivery) {
   const due = assignment.dueAt?.getTime() ?? Infinity;
-  const timer = startedAt && assignment.durationMinutes ? startedAt.getTime() + assignment.durationMinutes * 60_000 : Infinity;
+  const timer =
+    startedAt && assignment.durationMinutes
+      ? startedAt.getTime() + assignment.durationMinutes * 60_000
+      : Infinity;
   const boundary = Math.min(due, timer);
   return Number.isFinite(boundary) ? new Date(boundary) : null;
 }
 
 function summary(delivery: Delivery) {
-  const { id, assignment, student, startedAt, submittedAt, reviewedAt, score, version } = delivery;
+  const {
+    id,
+    assignment,
+    student,
+    startedAt,
+    submittedAt,
+    reviewedAt,
+    score,
+    version,
+  } = delivery;
   const until = cutoff(delivery);
   return {
-    id, title: assignment.title, courseTitle: assignment.courseTitle, student: student.account.name,
-    createdAt: assignment.createdAt, dueAt: assignment.dueAt, durationMinutes: assignment.durationMinutes,
-    startedAt, submittedAt, reviewedAt, cutoff: until, score, maximum: maximumScore(assignment.questions as DraftQuestion[]),
-    questionCount: (assignment.questions as DraftQuestion[]).length, version,
-    purpose: assignment.purpose, rootId: delivery.rootId ?? id,
+    id,
+    title: assignment.title,
+    courseTitle: assignment.courseTitle,
+    student: student.account.name,
+    createdAt: assignment.createdAt,
+    dueAt: assignment.dueAt,
+    durationMinutes: assignment.durationMinutes,
+    startedAt,
+    submittedAt,
+    reviewedAt,
+    cutoff: until,
+    score,
+    maximum: maximumScore(assignment.questions as DraftQuestion[]),
+    questionCount: (assignment.questions as DraftQuestion[]).length,
+    version,
+    purpose: assignment.purpose,
+    rootId: delivery.rootId ?? id,
     expired: !!until && until.getTime() <= Date.now(),
   };
 }
@@ -34,78 +73,204 @@ function summary(delivery: Delivery) {
 function detail(delivery: Delivery, tutor: boolean) {
   const questions = delivery.assignment.questions as DraftQuestion[];
   const submitted = !!delivery.submittedAt;
-  const visibleResult = submitted && (!delivery.assignment.durationMinutes || !!delivery.reviewedAt);
+  const visibleResult =
+    submitted &&
+    (!delivery.assignment.durationMinutes || !!delivery.reviewedAt);
   const waiting = submitted && !visibleResult;
-  const points = submitted && (tutor || visibleResult) ? gradeWork(questions, delivery.answers as Answer[]).points : undefined;
+  const points =
+    submitted && (tutor || visibleResult)
+      ? gradeWork(questions, delivery.answers as Answer[]).points
+      : undefined;
   return {
-    ...summary(delivery), ...(!tutor && waiting ? { score: null } : {}), feedback: delivery.feedback,
+    ...summary(delivery),
+    ...(!tutor && waiting ? { score: null } : {}),
+    feedback: delivery.feedback,
     answers: !tutor && waiting ? [] : delivery.answers,
-    questions: tutor ? questions : !delivery.startedAt || waiting ? [] : questions.map(({ type, text, ...question }) => {
-      if (visibleResult && type !== 'long_answer' && type !== 'file_answer') return { type, text, ...question };
-      return { type, text, maxScore: question.maxScore, ...('options' in question ? { options: question.options } : {}), ...('left' in question ? { left: question.left } : {}) };
-    }),
+    questions: tutor
+      ? questions
+      : !delivery.startedAt || waiting
+        ? []
+        : questions.map(({ type, text, ...question }) => {
+            if (
+              visibleResult &&
+              type !== "long_answer" &&
+              type !== "file_answer"
+            )
+              return { type, text, ...question };
+            return {
+              type,
+              text,
+              imageId: question.imageId,
+              maxScore: question.maxScore,
+              ...("options" in question ? { options: question.options } : {}),
+              ...("left" in question ? { left: question.left } : {}),
+            };
+          }),
     points,
   };
 }
 
 @Injectable()
 export class WorkService {
-  constructor(private readonly db: Database, private readonly openRouter: OpenRouter) {}
+  constructor(
+    private readonly db: Database,
+    private readonly openRouter: OpenRouter,
+  ) {}
 
   async templates(cabinetId: string) {
     const tests = await this.db.courseTest.findMany({
-      where: { course: { cabinetId } }, orderBy: { updatedAt: 'desc' },
-      select: { id: true, title: true, durationMinutes: true, questions: true, course: { select: { title: true } } },
+      where: { isHomework: false, course: { cabinetId } },
+      orderBy: { updatedAt: "desc" },
+      select: {
+        id: true,
+        title: true,
+        durationMinutes: true,
+        questions: true,
+        course: { select: { title: true } },
+      },
     });
-    return tests.filter(({ questions }) => Array.isArray(questions) && questions.length > 0)
-      .map(({ questions, course, ...test }) => ({ ...test, courseTitle: course.title, questionCount: (questions as DraftQuestion[]).length }));
+    return tests
+      .filter(
+        ({ questions }) => Array.isArray(questions) && questions.length > 0,
+      )
+      .map(({ questions, course, ...test }) => ({
+        ...test,
+        courseTitle: course.title,
+        questionCount: (questions as DraftQuestion[]).length,
+      }));
   }
 
-  async issue(cabinetId: string, input: { testId: string; studentIds: string[]; groupIds: string[]; dueAt: Date | null; timed: boolean }) {
+  async issue(
+    cabinetId: string,
+    input: {
+      testId: string;
+      studentIds: string[];
+      groupIds: string[];
+      dueAt: Date | null;
+      timed: boolean;
+    },
+  ) {
     return this.db.$transaction(async (tx) => {
-      const test = await tx.courseTest.findFirst({ where: { id: input.testId, course: { cabinetId } }, include: { course: { select: { title: true } } } });
-      if (!test) throw new NotFoundException('Пробник не найден');
+      const test = await tx.courseTest.findFirst({
+        where: { isHomework: false, id: input.testId, course: { cabinetId } },
+        include: { course: { select: { title: true } } },
+      });
+      if (!test) throw new NotFoundException("Пробник не найден");
       const valid = validateTestDraft({ questions: test.questions });
-      if (!valid.value) throw new BadRequestException('Сначала сохраните пробник с вопросами и правильными ответами');
+      if (!valid.value)
+        throw new BadRequestException(
+          "Сначала сохраните пробник с вопросами и правильными ответами",
+        );
       const [students, groups] = await Promise.all([
-        tx.studentProfile.findMany({ where: { cabinetId, archived: false, id: { in: input.studentIds } }, select: { id: true } }),
-        tx.studyGroup.findMany({ where: { cabinetId, id: { in: input.groupIds } }, select: {
-          id: true, members: { where: { student: { archived: false } }, select: { studentId: true } },
-        } }),
+        tx.studentProfile.findMany({
+          where: { cabinetId, archived: false, id: { in: input.studentIds } },
+          select: { id: true },
+        }),
+        tx.studyGroup.findMany({
+          where: { cabinetId, id: { in: input.groupIds } },
+          select: {
+            id: true,
+            members: {
+              where: { student: { archived: false } },
+              select: { studentId: true },
+            },
+          },
+        }),
       ]);
-      if (students.length !== input.studentIds.length || groups.length !== input.groupIds.length) throw new BadRequestException('Некоторые получатели недоступны');
-      const ids = [...new Set([...students.map(({ id }) => id), ...groups.flatMap(({ members }) => members.map(({ studentId }) => studentId))])];
-      if (!ids.length || ids.length > 100) throw new BadRequestException('Выберите от 1 до 100 активных получателей');
+      if (
+        students.length !== input.studentIds.length ||
+        groups.length !== input.groupIds.length
+      )
+        throw new BadRequestException("Некоторые получатели недоступны");
+      const ids = [
+        ...new Set([
+          ...students.map(({ id }) => id),
+          ...groups.flatMap(({ members }) =>
+            members.map(({ studentId }) => studentId),
+          ),
+        ]),
+      ];
+      if (!ids.length || ids.length > 100)
+        throw new BadRequestException(
+          "Выберите от 1 до 100 активных получателей",
+        );
       const questions = valid.value.questions;
       const assignment = await tx.workAssignment.create({
         data: {
-          cabinetId, title: test.title, courseTitle: test.course.title, dueAt: input.dueAt,
-          durationMinutes: input.timed ? test.durationMinutes : null, questions,
-        }, select: { id: true },
+          cabinetId,
+          title: test.title,
+          courseTitle: test.course.title,
+          dueAt: input.dueAt,
+          durationMinutes:
+            input.timed && test.durationMinutes ? test.durationMinutes : null,
+          questions,
+        },
+        select: { id: true },
       });
-      await tx.workDelivery.createMany({ data: ids.map((studentId) => ({
-        cabinetId, assignmentId: assignment.id, studentId, answers: questions.map(() => null),
-        sourceGroupIds: groups.filter(({ members }) => members.some((member) => member.studentId === studentId)).map(({ id }) => id),
-      })) });
+      await tx.workDelivery.createMany({
+        data: ids.map((studentId) => ({
+          cabinetId,
+          assignmentId: assignment.id,
+          studentId,
+          answers: questions.map(() => null),
+          sourceGroupIds: groups
+            .filter(({ members }) =>
+              members.some((member) => member.studentId === studentId),
+            )
+            .map(({ id }) => id),
+        })),
+      });
       if (process.env.TELEGRAM_BOT_TOKEN) {
-        const deliveries = await tx.workDelivery.findMany({ where: { assignmentId: assignment.id,
-          student: { account: { enabled: true, mustChangePassword: false, telegram: { chatId: { not: null } } } },
-        }, select: { id: true, studentId: true } });
-        if (deliveries.length) await tx.telegramNotice.createMany({ data: deliveries.map((delivery) => ({
-          accountId: delivery.studentId, kind: 'ASSIGNED', eventKey: 'assigned@' + delivery.id, path: '/student/work/' + delivery.id,
-        })), skipDuplicates: true });
+        const deliveries = await tx.workDelivery.findMany({
+          where: {
+            assignmentId: assignment.id,
+            student: {
+              account: {
+                enabled: true,
+                mustChangePassword: false,
+                telegram: { chatId: { not: null } },
+              },
+            },
+          },
+          select: { id: true, studentId: true },
+        });
+        if (deliveries.length)
+          await tx.telegramNotice.createMany({
+            data: deliveries.map((delivery) => ({
+              accountId: delivery.studentId,
+              kind: "ASSIGNED",
+              eventKey: "assigned@" + delivery.id,
+              path: "/student/work/" + delivery.id,
+            })),
+            skipDuplicates: true,
+          });
       }
       return { id: assignment.id, recipients: ids.length };
     });
   }
 
   private async ownStudent(account: Account) {
-    if (!account.cabinetId || account.mustChangePassword || !['STUDENT', 'PARENT'].includes(account.role)) throw new ForbiddenException();
+    if (
+      !account.cabinetId ||
+      account.mustChangePassword ||
+      !["STUDENT", "PARENT"].includes(account.role)
+    )
+      throw new ForbiddenException();
     const student = await this.db.studentProfile.findFirst({
       where: {
-        cabinetId: account.cabinetId, archived: false,
-        ...(account.role === 'STUDENT' ? { id: account.id } : { parentAccountId: account.id }),
-      }, select: { id: true, subject: true, grade: true, course: true, account: { select: { name: true } } },
+        cabinetId: account.cabinetId,
+        archived: false,
+        ...(account.role === "STUDENT"
+          ? { id: account.id }
+          : { parentAccountId: account.id }),
+      },
+      select: {
+        id: true,
+        subject: true,
+        grade: true,
+        course: true,
+        account: { select: { name: true } },
+      },
     });
     if (!student) throw new ForbiddenException();
     return { ...student, cabinetId: account.cabinetId };
@@ -114,164 +279,353 @@ export class WorkService {
   async family(account: Account) {
     const student = await this.ownStudent(account);
     const items = await this.deliveries(student.cabinetId, student.id);
-    return { name: student.account.name, subject: student.subject, grade: student.grade, course: student.course, works: items };
+    return {
+      name: student.account.name,
+      subject: student.subject,
+      grade: student.grade,
+      course: student.course,
+      works: items,
+    };
   }
 
   async deliveries(cabinetId: string, studentId?: string) {
     const rows = await this.db.workDelivery.findMany({
-      where: { cabinetId, studentId }, include, orderBy: [{ assignment: { createdAt: 'desc' } }, { id: 'asc' }],
+      where: { cabinetId, studentId },
+      include,
+      orderBy: [{ assignment: { createdAt: "desc" } }, { id: "asc" }],
     });
-    const settled = await Promise.all(rows.map((row) => this.settleExpired(row)));
-    return settled.map((row) => ({ ...summary(row), ...(studentId
-      ? row.assignment.durationMinutes && !row.reviewedAt ? { score: null } : {}
-      : { studentId: row.studentId, assignmentId: row.root?.assignmentId ?? row.assignmentId, sourceGroupIds: row.sourceGroupIds }),
+    const settled = await Promise.all(
+      rows.map((row) => this.settleExpired(row)),
+    );
+    return settled.map((row) => ({
+      ...summary(row),
+      ...(studentId
+        ? row.assignment.durationMinutes && !row.reviewedAt
+          ? { score: null }
+          : {}
+        : {
+            studentId: row.studentId,
+            assignmentId: row.root?.assignmentId ?? row.assignmentId,
+            sourceGroupIds: row.sourceGroupIds,
+          }),
     }));
   }
 
   async teacherDetail(cabinetId: string, id: string) {
-    return detail(await this.settleExpired(await this.find(cabinetId, id)), true);
+    return detail(
+      await this.settleExpired(await this.find(cabinetId, id)),
+      true,
+    );
   }
 
   async retake(cabinetId: string, id: string, positions: number[]) {
     const row = await this.settleExpired(await this.find(cabinetId, id));
-    if (!row.submittedAt || row.assignment.purpose === 'CORRECTION') throw new ConflictException('Повтор можно выдать после сдачи основной работы');
+    if (!row.submittedAt || row.assignment.purpose === "CORRECTION")
+      throw new ConflictException(
+        "Повтор можно выдать после сдачи основной работы",
+      );
     const rootId = row.rootId ?? row.id;
     const root = rootId === row.id ? row : await this.find(cabinetId, rootId);
     const questions = root.assignment.questions as DraftQuestion[];
-    const chosen = positions.length ? positions.map((position) => questions[position]) : questions;
-    if (chosen.some((question) => !question)) throw new BadRequestException('Некоторые вопросы недоступны');
-    const purpose = chosen.length === questions.length ? 'RETAKE' : 'CORRECTION';
+    const chosen = positions.length
+      ? positions.map((position) => questions[position])
+      : questions;
+    if (chosen.some((question) => !question))
+      throw new BadRequestException("Некоторые вопросы недоступны");
+    const purpose =
+      chosen.length === questions.length ? "RETAKE" : "CORRECTION";
     return this.createRepeat(root, chosen, purpose);
   }
 
   async correct(account: Account, id: string) {
-    if (account.role !== 'STUDENT') throw new ForbiddenException();
+    if (account.role !== "STUDENT") throw new ForbiddenException();
     const student = await this.ownStudent(account);
-    const row = await this.settleExpired(await this.find(student.cabinetId, id, student.id));
-    if (!row.submittedAt || (row.assignment.durationMinutes && !row.reviewedAt) || row.assignment.purpose === 'CORRECTION') {
-      throw new ConflictException('Работа над ошибками откроется после результата');
+    const row = await this.settleExpired(
+      await this.find(student.cabinetId, id, student.id),
+    );
+    if (
+      !row.submittedAt ||
+      (row.assignment.durationMinutes && !row.reviewedAt) ||
+      row.assignment.purpose === "CORRECTION"
+    ) {
+      throw new ConflictException(
+        "Работа над ошибками откроется после результата",
+      );
     }
     const questions = row.assignment.questions as DraftQuestion[];
     const { points } = gradeWork(questions, row.answers as Answer[]);
-    const wrong = questions.filter((item, index) => points[index] !== null && points[index]! < (item.maxScore ?? 1));
-    if (!wrong.length) throw new BadRequestException('В этой работе нет заданий для автоматического повторения');
-    return this.createRepeat(row, wrong, 'CORRECTION');
+    const wrong = questions.filter(
+      (item, index) =>
+        points[index] !== null && points[index]! < (item.maxScore ?? 1),
+    );
+    if (!wrong.length)
+      throw new BadRequestException(
+        "В этой работе нет заданий для автоматического повторения",
+      );
+    return this.createRepeat(row, wrong, "CORRECTION");
   }
 
-  private async createRepeat(row: Delivery, questions: DraftQuestion[], purpose: Exclude<WorkPurpose, 'INITIAL'>) {
+  private async createRepeat(
+    row: Delivery,
+    questions: DraftQuestion[],
+    purpose: Exclude<WorkPurpose, "INITIAL">,
+  ) {
     const { cabinetId, studentId, sourceGroupIds, assignment } = row;
     const rootId = row.rootId ?? row.id;
     return this.db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "WorkDelivery" WHERE id=${rootId}::uuid AND "cabinetId"=${cabinetId}::uuid FOR UPDATE`;
-      const active = await tx.studentProfile.findFirst({ where: { id: studentId, cabinetId, archived: false }, select: { id: true } });
-      if (!active) throw new ConflictException('Ученик недоступен');
+      const active = await tx.studentProfile.findFirst({
+        where: { id: studentId, cabinetId, archived: false },
+        select: { id: true },
+      });
+      if (!active) throw new ConflictException("Ученик недоступен");
       const pending = await tx.workDelivery.findFirst({
-        where: { cabinetId, studentId, rootId, submittedAt: null, assignment: { purpose } }, select: { id: true },
+        where: {
+          cabinetId,
+          studentId,
+          rootId,
+          submittedAt: null,
+          assignment: { purpose },
+        },
+        select: { id: true },
       });
       if (pending) return pending;
-      const issued = await tx.workAssignment.create({ data: {
-        cabinetId, purpose, questions, title: assignment.title, courseTitle: assignment.courseTitle,
-        durationMinutes: purpose === 'RETAKE' ? assignment.durationMinutes : null,
-      }, select: { id: true } });
-      const delivery = await tx.workDelivery.create({ data: {
-        cabinetId, studentId, rootId, sourceGroupIds, assignmentId: issued.id, answers: questions.map(() => null),
-      }, select: { id: true } });
-      if (purpose === 'RETAKE') await queueTelegram(tx, [studentId], 'ASSIGNED', 'assigned@' + delivery.id, '/student/work/' + delivery.id);
+      const issued = await tx.workAssignment.create({
+        data: {
+          cabinetId,
+          purpose,
+          questions,
+          title: assignment.title,
+          courseTitle: assignment.courseTitle,
+          durationMinutes:
+            purpose === "RETAKE" ? assignment.durationMinutes : null,
+        },
+        select: { id: true },
+      });
+      const delivery = await tx.workDelivery.create({
+        data: {
+          cabinetId,
+          studentId,
+          rootId,
+          sourceGroupIds,
+          assignmentId: issued.id,
+          answers: questions.map(() => null),
+        },
+        select: { id: true },
+      });
+      if (purpose === "RETAKE")
+        await queueTelegram(
+          tx,
+          [studentId],
+          "ASSIGNED",
+          "assigned@" + delivery.id,
+          "/student/work/" + delivery.id,
+        );
       return delivery;
     });
   }
 
   async suggestGrade(cabinetId: string, id: string, position: number) {
-    const cabinet = await this.db.cabinet.findUnique({ where: { id: cabinetId }, select: { plan: true } });
-    if (cabinet?.plan !== 'PRO') throw new ForbiddenException('ИИ-агент доступен на тарифе Pro');
+    const cabinet = await this.db.cabinet.findUnique({
+      where: { id: cabinetId },
+      select: { plan: true },
+    });
+    if (cabinet?.plan !== "PRO")
+      throw new ForbiddenException("ИИ-агент доступен на тарифе Pro");
     const row = await this.settleExpired(await this.find(cabinetId, id));
-    if (!row.submittedAt) throw new ConflictException('Работа ещё не сдана');
+    if (!row.submittedAt) throw new ConflictException("Работа ещё не сдана");
     const questions = row.assignment.questions as DraftQuestion[];
     const question = questions[position];
     const answer = (row.answers as Answer[])[position];
-    if (question?.type !== 'long_answer' || typeof answer !== 'string' || !answer.trim()) throw new BadRequestException('Выберите развёрнутый ответ ученика');
+    if (
+      question?.type !== "long_answer" ||
+      typeof answer !== "string" ||
+      !answer.trim()
+    )
+      throw new BadRequestException("Выберите развёрнутый ответ ученика");
     const { text, reference, rubric } = question;
     const maximum = question.maxScore ?? 1;
-    const { score, comment, usage } = await this.openRouter.suggestGrade({ text, reference, rubric, answer, maximum });
-    await this.db.aiUsage.create({ data: { cabinetId, operation: 'GRADE_SUGGESTION', promptTokens: usage?.prompt_tokens, completionTokens: usage?.completion_tokens } });
+    const { score, comment } = await metered(
+      this.db,
+      cabinetId,
+      "GRADE_SUGGESTION",
+      () =>
+        this.openRouter.suggestGrade({
+          text,
+          reference,
+          rubric,
+          answer,
+          maximum,
+        }),
+    );
+
     return { score, maximum, comment, position, version: row.version };
   }
 
   async studentDetail(account: Account, id: string) {
-    if (account.role !== 'STUDENT') throw new ForbiddenException();
+    if (account.role !== "STUDENT") throw new ForbiddenException();
     const student = await this.ownStudent(account);
-    return detail(await this.settleExpired(await this.find(student.cabinetId, id, student.id)), false);
+    return detail(
+      await this.settleExpired(
+        await this.find(student.cabinetId, id, student.id),
+      ),
+      false,
+    );
   }
 
   async start(account: Account, id: string) {
-    if (account.role !== 'STUDENT') throw new ForbiddenException();
+    if (account.role !== "STUDENT") throw new ForbiddenException();
     const student = await this.ownStudent(account);
     const row = await this.find(student.cabinetId, id, student.id);
     const now = new Date();
-    if (row.submittedAt || (row.assignment.dueAt && now >= row.assignment.dueAt)) throw new ConflictException('Срок работы истёк или она уже сдана');
-    if (!row.startedAt) await this.db.workDelivery.updateMany({
-      where: { id, studentId: student.id, cabinetId: student.cabinetId, startedAt: null, submittedAt: null },
-      data: { startedAt: now, version: { increment: 1 } },
-    });
+    if (
+      row.submittedAt ||
+      (row.assignment.dueAt && now >= row.assignment.dueAt)
+    )
+      throw new ConflictException("Срок работы истёк или она уже сдана");
+    if (!row.startedAt)
+      await this.db.workDelivery.updateMany({
+        where: {
+          id,
+          studentId: student.id,
+          cabinetId: student.cabinetId,
+          startedAt: null,
+          submittedAt: null,
+        },
+        data: { startedAt: now, version: { increment: 1 } },
+      });
     return detail(await this.find(student.cabinetId, id, student.id), false);
   }
 
-  async studentSave(account: Account, id: string, input: { version: number; answers: unknown }, submit: boolean) {
-    if (account.role !== 'STUDENT') throw new ForbiddenException();
+  async studentSave(
+    account: Account,
+    id: string,
+    input: { version: number; answers: unknown },
+    submit: boolean,
+  ) {
+    if (account.role !== "STUDENT") throw new ForbiddenException();
     const student = await this.ownStudent(account);
-    const row = await this.settleExpired(await this.find(student.cabinetId, id, student.id));
+    const row = await this.settleExpired(
+      await this.find(student.cabinetId, id, student.id),
+    );
     if (row.submittedAt && submit) return detail(row, false);
-    if (!row.startedAt || row.submittedAt) throw new ConflictException('Работа недоступна для редактирования');
+    if (!row.startedAt || row.submittedAt)
+      throw new ConflictException("Работа недоступна для редактирования");
     const until = cutoff(row);
-    if (until && until.getTime() <= Date.now()) throw new ConflictException('Время работы истекло. Обновите страницу.');
+    if (until && until.getTime() <= Date.now())
+      throw new ConflictException("Время работы истекло. Обновите страницу.");
     const questions = row.assignment.questions as DraftQuestion[];
     const answers = readAnswers(questions, input.answers);
-    if (!answers) throw new BadRequestException('Ответы не соответствуют вопросам выданной работы');
+    if (!answers)
+      throw new BadRequestException(
+        "Ответы не соответствуют вопросам выданной работы",
+      );
     const result = await this.db.$transaction(async (tx) => {
       const changed = await tx.workDelivery.updateMany({
-        where: { id, cabinetId: student.cabinetId, studentId: student.id, version: input.version, submittedAt: null },
+        where: {
+          id,
+          cabinetId: student.cabinetId,
+          studentId: student.id,
+          version: input.version,
+          submittedAt: null,
+        },
         data: {
-          answers, version: { increment: 1 },
-          ...(submit ? { submittedAt: new Date(), score: questions.some(({ type }) => type === 'long_answer' || type === 'file_answer') ? null : gradeWork(questions, answers).score } : {}),
+          answers,
+          version: { increment: 1 },
+          ...(submit
+            ? {
+                submittedAt: new Date(),
+                score: questions.some(
+                  ({ type }) =>
+                    type === "long_answer" || type === "file_answer",
+                )
+                  ? null
+                  : gradeWork(questions, answers).score,
+              }
+            : {}),
         },
       });
-      if (submit && changed.count) await this.notifyTutor(tx, student.cabinetId, id);
+      if (submit && changed.count)
+        await this.notifyTutor(tx, student.cabinetId, id);
       return changed;
     });
-    if (!result.count) throw new ConflictException('Работа изменилась. Обновите страницу.');
+    if (!result.count)
+      throw new ConflictException("Работа изменилась. Обновите страницу.");
     return detail(await this.find(student.cabinetId, id, student.id), false);
   }
 
-  async review(cabinetId: string, id: string, input: { version: number; score: number; feedback: string }) {
+  async review(
+    cabinetId: string,
+    id: string,
+    input: { version: number; score: number; feedback: string },
+  ) {
     const row = await this.settleExpired(await this.find(cabinetId, id));
-    if (!row.submittedAt) throw new ConflictException('Работа ещё не сдана');
-    if (input.score < 0 || input.score > maximumScore(row.assignment.questions as DraftQuestion[])) throw new BadRequestException('Оценка выходит за пределы максимального балла');
+    if (!row.submittedAt) throw new ConflictException("Работа ещё не сдана");
+    if (
+      input.score < 0 ||
+      input.score > maximumScore(row.assignment.questions as DraftQuestion[])
+    )
+      throw new BadRequestException(
+        "Оценка выходит за пределы максимального балла",
+      );
     const result = await this.db.$transaction(async (tx) => {
       const changed = await tx.workDelivery.updateMany({
         where: { id, cabinetId, version: input.version },
-        data: { reviewedAt: new Date(), score: input.score, feedback: input.feedback, version: { increment: 1 } },
+        data: {
+          reviewedAt: new Date(),
+          score: input.score,
+          feedback: input.feedback,
+          version: { increment: 1 },
+        },
       });
-      if (changed.count) await queueTelegram(tx, [row.studentId], 'REVIEWED', 'reviewed@' + id + '@' + input.version, '/student/work/' + id);
+      if (changed.count)
+        await queueTelegram(
+          tx,
+          [row.studentId],
+          "REVIEWED",
+          "reviewed@" + id + "@" + input.version,
+          "/student/work/" + id,
+        );
       return changed;
     });
-    if (!result.count) throw new ConflictException('Работа изменилась. Обновите страницу.');
+    if (!result.count)
+      throw new ConflictException("Работа изменилась. Обновите страницу.");
     return detail(await this.find(cabinetId, id), true);
   }
 
   private async find(cabinetId: string, id: string, studentId?: string) {
-    const row = await this.db.workDelivery.findFirst({ where: { id, cabinetId, studentId }, include });
-    if (!row) throw new NotFoundException('Работа не найдена');
+    const row = await this.db.workDelivery.findFirst({
+      where: { id, cabinetId, studentId },
+      include,
+    });
+    if (!row) throw new NotFoundException("Работа не найдена");
     return row;
   }
 
   private async settleExpired(row: Delivery) {
     const until = cutoff(row);
-    if (!row.startedAt || row.submittedAt || !until || until.getTime() > Date.now()) return row;
+    if (
+      !row.startedAt ||
+      row.submittedAt ||
+      !until ||
+      until.getTime() > Date.now()
+    )
+      return row;
     const questions = row.assignment.questions as DraftQuestion[];
-    const score = questions.some(({ type }) => type === 'long_answer' || type === 'file_answer') ? null : gradeWork(questions, row.answers as Answer[]).score;
+    const score = questions.some(
+      ({ type }) => type === "long_answer" || type === "file_answer",
+    )
+      ? null
+      : gradeWork(questions, row.answers as Answer[]).score;
     await this.db.$transaction(async (tx) => {
       const changed = await tx.workDelivery.updateMany({
-        where: { id: row.id, cabinetId: row.cabinetId, studentId: row.studentId, version: row.version, submittedAt: null },
+        where: {
+          id: row.id,
+          cabinetId: row.cabinetId,
+          studentId: row.studentId,
+          version: row.version,
+          submittedAt: null,
+        },
         data: { submittedAt: until, score, version: { increment: 1 } },
       });
       if (changed.count) await this.notifyTutor(tx, row.cabinetId, row.id);
@@ -279,9 +633,22 @@ export class WorkService {
     return this.find(row.cabinetId, row.id, row.studentId);
   }
 
-  private async notifyTutor(tx: Prisma.TransactionClient, cabinetId: string, id: string) {
+  private async notifyTutor(
+    tx: Prisma.TransactionClient,
+    cabinetId: string,
+    id: string,
+  ) {
     if (!process.env.TELEGRAM_BOT_TOKEN) return;
-    const tutors = await tx.account.findMany({ where: { cabinetId, role: 'TUTOR', enabled: true }, select: { id: true } });
-    await queueTelegram(tx, tutors.map((tutor) => tutor.id), 'SUBMITTED', 'submitted@' + id, '/assignments?' + new URLSearchParams({ item: id }));
+    const tutors = await tx.account.findMany({
+      where: { cabinetId, role: "TUTOR", enabled: true },
+      select: { id: true },
+    });
+    await queueTelegram(
+      tx,
+      tutors.map((tutor) => tutor.id),
+      "SUBMITTED",
+      "submitted@" + id,
+      "/assignments?" + new URLSearchParams({ item: id }),
+    );
   }
 }

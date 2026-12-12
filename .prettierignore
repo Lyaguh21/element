@@ -1,0 +1,8 @@
+**/node_modules/
+**/dist/
+**/.next/
+**/out/
+**/package-lock.json
+backend/src/generated/
+landing/next-env.d.ts
+docs/

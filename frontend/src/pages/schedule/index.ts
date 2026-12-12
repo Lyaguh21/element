@@ -1,1 +1,1 @@
-export { SchedulePage } from './ui/schedule-page';
+export { SchedulePage } from "./ui/schedule-page";

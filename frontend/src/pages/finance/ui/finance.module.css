@@ -8,3 +8,27 @@
   border-radius: 16px;
 }
 
+.financePage {
+  min-height: calc(100dvh - 116px);
+}
+.ledger {
+  flex: 1;
+  background: var(--element-surface);
+  border-radius: var(--mantine-radius-xl);
+}
+.tabs {
+  background: var(--element-secondary);
+}
+.tabIndicator {
+  background: var(--element-accent);
+  box-shadow: none;
+}
+@media (min-width: 861px) {
+  .financePage {
+    min-height: calc(100dvh - 40px);
+  }
+}
+.dialogTitle {
+  font-size: var(--mantine-h2-font-size);
+  font-weight: 600;
+}

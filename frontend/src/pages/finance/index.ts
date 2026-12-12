@@ -1,2 +1,1 @@
-export { FinancePage, ParentFinance } from './ui/finance-page';
-
+export { FinancePage, ParentFinance } from "./ui/finance-page";

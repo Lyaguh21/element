@@ -1,0 +1,343 @@
+// Run against a local, seeded database and disposable local S3 after building the backend.
+import "dotenv/config";
+import assert from "node:assert/strict";
+import { zip } from "./zip-helper.mjs";
+import { LearningController } from "../dist/learning/learning.controller.js";
+import { Database } from "../dist/database.js";
+import { CoursesService } from "../dist/learning/courses.service.js";
+import { CourseSharingController } from "../dist/learning/course-sharing.controller.js";
+import { CourseTestsController } from "../dist/learning/course-tests.controller.js";
+import { renderDocument } from "../dist/learning/bucket.js";
+
+assert(
+  !process.env.S3_ENDPOINT &&
+    ["localhost", "127.0.0.1"].includes(
+      new URL(process.env.DATABASE_URL).hostname,
+    ),
+);
+const ns = "http://schemas.openxmlformats.org/";
+const rel = ns + "officeDocument/2006/relationships/";
+const links = (lines) =>
+  '<Relationships xmlns="' +
+  ns +
+  'package/2006/relationships">' +
+  lines
+    .map(
+      ([type, target], i) =>
+        '<Relationship Id="rId' +
+        (i + 1) +
+        '" Type="' +
+        rel +
+        type +
+        '" Target="' +
+        target +
+        '"/>',
+    )
+    .join("") +
+  "</Relationships>";
+const types = (entries) =>
+  '<Types xmlns="' +
+  ns +
+  'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+  entries
+    .map(
+      ([path, type]) =>
+        '<Override PartName="/' +
+        path +
+        '" ContentType="application/vnd.openxmlformats-officedocument.' +
+        type +
+        '+xml"/>',
+    )
+    .join("") +
+  "</Types>";
+const docx = zip([
+  [
+    "[Content_Types].xml",
+    types([["word/document.xml", "wordprocessingml.document.main"]]),
+  ],
+  ["_rels/.rels", links([["officeDocument", "word/document.xml"]])],
+  [
+    "word/document.xml",
+    '<w:document xmlns:w="' +
+      ns +
+      'wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Text</w:t></w:r></w:p></w:body></w:document>',
+  ],
+]);
+const db = new Database();
+const rollback = new Error("rollback");
+try {
+  await db.$transaction(
+    async (tx) => {
+      const local = new Proxy(tx, {
+        get: (obj, prop) =>
+          prop === "$transaction" ? (callback) => callback(tx) : obj[prop],
+      });
+      const { id: student, cabinetId } =
+        await tx.studentProfile.findFirstOrThrow({
+          where: { archived: false },
+        });
+      const auth = {
+        tutorCabinet: () => cabinetId,
+        authenticate: () => ({ role: "STUDENT", id: student, cabinetId }),
+      };
+      const courses = new CoursesService(local);
+      const sharing = new CourseSharingController(auth, local);
+      const tests = new CourseTestsController(auth, local);
+      const req = { headers: {} };
+      const meta = { title: "Smoke", subject: "Test", direction: "Test" };
+      const { id } = await courses.create(cabinetId, meta);
+      await assert.rejects(
+        courses.previewArchive(
+          cabinetId,
+          id,
+          zip([["A/Lesson/file.txt", "x"]]),
+        ),
+      );
+      const path = "Section/Topic/Lesson/notes.txt";
+      const imported = await courses.importArchive(
+        cabinetId,
+        id,
+        1,
+        zip([[path, "content"]]),
+      );
+      const mock = await tests.create(req, id, { title: "Mock" });
+      const created = await courses.createHomework(
+        cabinetId,
+        id,
+        imported.version,
+        [0, 0, 0],
+      );
+      const test = await tests.get(req, id, created.homeworkId);
+      assert.equal(test.isHomework, true);
+      assert.deepEqual(
+        (await tests.list(req, id)).map((item) => item.id),
+        [mock.id],
+      );
+      await assert.rejects(
+        courses.createHomework(
+          cabinetId,
+          id,
+          created.updated.version,
+          [0, 0, 0],
+        ),
+      );
+      await assert.rejects(
+        tests.update(req, id, test.id, {
+          ...test,
+          durationMinutes: 181,
+          questions: [{ type: "short_answer", text: "2+2", correct: ["4"] }],
+        }),
+      );
+      await tests.update(req, id, test.id, {
+        ...test,
+        durationMinutes: 0,
+        questions: [{ type: "short_answer", text: "2+2", correct: ["4"] }],
+      });
+      const outline = created.updated.outline;
+      const section = outline.sections[0];
+      const sectionPath =
+        section.children[0].children[0].materials[0].sourcePath;
+      section.children[0].children[0].homeworkId = test.id;
+      section.title = "Renamed";
+      outline.sections.push({
+        title: "Second",
+        children: section.children.splice(0),
+      });
+      const changed = await courses.update(
+        cabinetId,
+        id,
+        created.updated.version,
+        meta,
+        outline,
+      );
+      const ai = new LearningController(
+        auth,
+        {
+          course: tx.course,
+          courseAsset: tx.courseAsset,
+          cabinet: { findUnique: () => ({ plan: "PRO" }) },
+          $transaction: local.$transaction,
+          aiUsage: tx.aiUsage,
+        },
+        {
+          answerCourse: async (payload) => ({
+            answer: payload.sources.join(""),
+          }),
+          generateTestDraft: async (source) => ({
+            draft: { questions: JSON.parse(source).current.questions },
+          }),
+        },
+      );
+      await tx.cabinet.update({
+        where: { id: cabinetId },
+        data: { aiLimit: null },
+      });
+      const input = {
+        version: changed.version,
+        history: "",
+        question: "find",
+        sources: ["1.0", "1.0.0.0"],
+      };
+      assert.equal(
+        (await ai.chat(req, id, input)).answer,
+        "notes.txt\ncontent",
+      );
+      const current = [{ type: "short_answer", text: "2+2", correct: ["4"] }];
+      assert.deepEqual(
+        (await ai.chat(req, id, { ...input, mode: "test", current })).questions,
+        current,
+      );
+      await assert.rejects(ai.chat(req, id, { ...input, sources: ["2"] }));
+      await tx.cabinet.update({
+        where: { id: cabinetId },
+        data: { aiLimit: 0 },
+      });
+      await assert.rejects(
+        ai.chat(req, id, input),
+        (error) => error.status === 429,
+      );
+      await assert.rejects(sharing.detail(req, id));
+      const enrolled = await sharing.enroll(req, id, {
+        version: changed.version,
+        studentIds: [student],
+      });
+      const lesson = outline.sections[1].children[0].children[0];
+      await sharing.activity(req, id, lesson.lessonId, { complete: true });
+      assert.equal((await sharing.progress(req, id))[0].done, 1);
+      lesson.materials[0].hidden = true;
+      const hidden = await courses.update(
+        cabinetId,
+        id,
+        enrolled.version,
+        meta,
+        outline,
+      );
+      await assert.rejects(sharing.download(req, id, sectionPath, "info"));
+      assert.equal(
+        (await sharing.detail(req, id)).outline.sections[1].children[0]
+          .children[0].materials.length,
+        0,
+      );
+      lesson.materials[0].hidden = false;
+      await courses.update(cabinetId, id, hidden.version, meta, outline);
+      assert.equal(
+        (await sharing.detail(req, id)).outline.sections[1].children[0].title,
+        "Topic",
+      );
+      assert.deepEqual(await sharing.download(req, id, sectionPath, "info"), {
+        text: "content",
+      });
+      const work = await sharing.homework(req, id, test.id);
+      const delivery = await tx.workDelivery.findUniqueOrThrow({
+        where: { id: work.id },
+        include: { assignment: true },
+      });
+      assert.equal(delivery.assignment.durationMinutes, null);
+      assert.deepEqual(await sharing.homework(req, id, test.id), work);
+      await assert.rejects(sharing.homework(req, id, crypto.randomUUID()));
+      await tx.cabinet.update({
+        where: { id: cabinetId },
+        data: { plan: "PRO", aiLimit: null },
+      });
+      const importer = new CoursesService(local, {
+        importPages: async (pages) => {
+          assert.equal(pages.length, 1);
+          return {
+            draft: { questions: structuredClone(current) },
+            figures: [[1, 0, 0, 500, 500]],
+          };
+        },
+      });
+      const source = zip([
+        ["Section/Topic/One/ДЗ.docx", docx],
+        ["Section/Topic/Two/ДЗ.json", JSON.stringify({ questions: current })],
+      ]);
+      const preview = await importer.previewArchive(cabinetId, id, source);
+      assert.equal(preview.homeworkCount, 2);
+      assert.equal(preview.documents.length, 1);
+      const version = (await courses.get(cabinetId, id)).version;
+      await assert.rejects(
+        importer.importArchive(
+          cabinetId,
+          id,
+          version,
+          zip([["Section/Topic/One/ДЗ.json", "{}"]]),
+        ),
+      );
+      const merged = await importer.importArchive(
+        cabinetId,
+        id,
+        version,
+        source,
+      );
+      const [one, two] = merged.outline.sections.at(-1).children[0].children;
+      assert(one.materials[0].hidden);
+      assert((await tests.get(req, id, one.homeworkId)).questions[0].imageId);
+      assert.deepEqual(
+        (await tests.get(req, id, two.homeworkId)).questions,
+        current,
+      );
+      assert.deepEqual(
+        (await tests.list(req, id)).map((t) => t.id),
+        [mock.id],
+      );
+      assert.equal(
+        (await sharing.detail(req, id)).outline.sections.at(-1).children[0]
+          .children[0].materials.length,
+        0,
+      );
+      assert((await sharing.homework(req, id, one.homeworkId)).id);
+      throw rollback;
+    },
+    { timeout: 30000 },
+  );
+} catch (error) {
+  if (error !== rollback) throw error;
+} finally {
+  await db.$disconnect();
+}
+assert.equal((await renderDocument(docx, "docx")).length, 1);
+const slides = [1, 2];
+const pptx = zip([
+  [
+    "[Content_Types].xml",
+    types([
+      ["ppt/presentation.xml", "presentationml.presentation.main"],
+      ...slides.map((i) => [
+        "ppt/slides/slide" + i + ".xml",
+        "presentationml.slide",
+      ]),
+    ]),
+  ],
+  ["_rels/.rels", links([["officeDocument", "ppt/presentation.xml"]])],
+  [
+    "ppt/_rels/presentation.xml.rels",
+    links(slides.map((i) => ["slide", "slides/slide" + i + ".xml"])),
+  ],
+  [
+    "ppt/presentation.xml",
+    '<p:presentation xmlns:p="' +
+      ns +
+      'presentationml/2006/main" xmlns:r="' +
+      rel.slice(0, -1) +
+      '"><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>',
+  ],
+  ...slides.map((i) => [
+    "ppt/slides/slide" + i + ".xml",
+    '<p:sld xmlns:p="' +
+      ns +
+      'presentationml/2006/main"><p:cSld><p:spTree/></p:cSld></p:sld>',
+  ]),
+]);
+assert.equal((await renderDocument(pptx, "pptx")).length, 2);
+const pages = await renderDocument(
+  Buffer.from(String.raw`{\rtf1 Hello\page World}`),
+  "doc",
+);
+assert.equal(pages.length, 2);
+const crop = await fetch("http://127.0.0.1:9071/crop/0/0/500/500", {
+  method: "POST",
+  body: Buffer.from(pages[0], "base64"),
+});
+assert.equal(crop.status, 200);
+console.log("Course flow, two pages and crop OK");

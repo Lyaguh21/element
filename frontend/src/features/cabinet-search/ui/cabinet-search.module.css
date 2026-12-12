@@ -7,8 +7,12 @@
   border-radius: 26px;
 }
 
-.trigger:hover { background: var(--mantine-color-white); }
+.trigger:hover {
+  background: var(--mantine-color-white);
+}
 
 @media (max-width: 600px) {
-  .shortcut { display: none; }
+  .shortcut {
+    display: none;
+  }
 }

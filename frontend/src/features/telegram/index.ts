@@ -1,1 +1,1 @@
-export { TelegramSettings } from './ui/telegram-settings';
+export { TelegramSettings } from "./ui/telegram-settings";

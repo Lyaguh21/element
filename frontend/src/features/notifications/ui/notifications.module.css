@@ -9,10 +9,25 @@
   border-radius: 50%;
 }
 
-.trigger:hover { filter: brightness(.97); }
+.trigger:hover {
+  filter: brightness(0.97);
+}
 
-.dropdown { max-width: calc(100vw - 24px); background: var(--element-surface); }
+.dropdown {
+  max-width: calc(100vw - 24px);
+  background: var(--element-surface);
+}
 
-.item { padding: 10px; border-radius: 10px; }
-.item:hover { background: var(--element-secondary); }
-.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--element-ink); }
+.item {
+  padding: 10px;
+  border-radius: 10px;
+}
+.item:hover {
+  background: var(--element-secondary);
+}
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--element-ink);
+}

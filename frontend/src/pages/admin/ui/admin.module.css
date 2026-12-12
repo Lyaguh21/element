@@ -3,13 +3,46 @@
   margin-inline: auto;
   padding: clamp(16px, 4vw, 40px);
 }
-.page h1 { font-size: clamp(24px, 4vw, 36px); line-height: 1.2; }
-.panel, .formCard, .metric { border-radius: var(--mantine-radius-xl); background: var(--element-surface); padding: 24px; min-width: 0; }
-.supportLayout { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 16px; }
-.supportIntro { background: var(--element-accent); padding: clamp(20px, 4vw, 42px); border-radius: var(--mantine-radius-xl); }
-.formCard { padding: clamp(20px, 4vw, 36px); }
-@media (max-width: 680px) { .supportLayout { grid-template-columns: 1fr; } }
-.segments { align-self: flex-start; max-width: 100%; background: var(--element-secondary); }
-.indicator { background: var(--element-accent); box-shadow: none; }
-.description { white-space: pre-wrap; overflow-wrap: anywhere; }
-
+.page h1 {
+  font-size: clamp(24px, 4vw, 36px);
+  line-height: 1.2;
+}
+.panel,
+.formCard,
+.metric {
+  border-radius: var(--mantine-radius-xl);
+  background: var(--element-surface);
+  padding: 24px;
+  min-width: 0;
+}
+.supportLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: 16px;
+}
+.supportIntro {
+  background: var(--element-accent);
+  padding: clamp(20px, 4vw, 42px);
+  border-radius: var(--mantine-radius-xl);
+}
+.formCard {
+  padding: clamp(20px, 4vw, 36px);
+}
+@media (max-width: 680px) {
+  .supportLayout {
+    grid-template-columns: 1fr;
+  }
+}
+.segments {
+  align-self: flex-start;
+  max-width: 100%;
+  background: var(--element-secondary);
+}
+.indicator {
+  background: var(--element-accent);
+  box-shadow: none;
+}
+.description {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

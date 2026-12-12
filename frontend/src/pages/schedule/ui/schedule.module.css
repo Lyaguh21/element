@@ -1,32 +1,115 @@
+.page {
+  height: calc(100dvh - 40px);
+}
+@media (max-width: 860px) {
+  .page {
+    height: calc(100dvh - 108px);
+  }
+}
+@media (max-width: 440px) {
+  .page {
+    height: calc(100dvh - 92px);
+  }
+}
 .layout {
+  flex: 1;
+  min-height: 410px;
+  grid-template-rows: minmax(0, 1fr);
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
   align-items: start;
   gap: 16px;
 }
-.surface { background: var(--element-surface); border-radius: var(--mantine-radius-xl); }
-.calendarPanel { background: var(--element-surface); border-radius: var(--mantine-radius-xl); height: max(410px, calc(100dvh - 198px)); }
-.secondary { background: var(--element-secondary); }
-.highlight { background: var(--element-accent); box-shadow: none; }
-.formTitle { font-size: 26px; font-weight: 600; }
-.monthTitle { text-transform: capitalize; }
-.miniGrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 4px; }
-.miniDay { min-height: 34px; text-align: center; }
-.miniDay[data-week] { background: var(--element-secondary); }
-.miniDay[data-edge='start'] { border-start-start-radius: 10px; border-end-start-radius: 10px; }
-.miniDay[data-edge='end'] { border-start-end-radius: 10px; border-end-end-radius: 10px; }
-.miniDay[data-other] { color: var(--element-muted); }
-.miniDate { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; }
-.miniDay[aria-pressed='true'] .miniDate { font-weight: 600; }
-.miniDay:hover .miniDate { box-shadow: inset 0 0 0 1px var(--element-border); }
-.miniDay[aria-current='date'] .miniDate { background: var(--element-accent); color: var(--element-ink); font-weight: 600; }
+.surface {
+  background: var(--element-surface);
+  border-radius: var(--mantine-radius-xl);
+}
+.calendarPanel {
+  background: var(--element-surface);
+  border-radius: var(--mantine-radius-xl);
+  height: 100%;
+  min-height: 410px;
+}
+.secondary {
+  background: var(--element-secondary);
+}
+.highlight {
+  background: var(--element-accent);
+  box-shadow: none;
+}
+.formTitle {
+  font-size: 26px;
+  font-weight: 600;
+}
+.monthTitle {
+  text-transform: capitalize;
+}
+.miniGrid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  row-gap: 4px;
+}
+.miniDay {
+  min-height: 34px;
+  text-align: center;
+}
+.miniDay[data-week] {
+  background: var(--element-secondary);
+}
+.miniDay[data-edge="start"] {
+  border-start-start-radius: 10px;
+  border-end-start-radius: 10px;
+}
+.miniDay[data-edge="end"] {
+  border-start-end-radius: 10px;
+  border-end-end-radius: 10px;
+}
+.miniDay[data-other] {
+  color: var(--element-muted);
+}
+.miniDate {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+}
+.miniDay[aria-pressed="true"] .miniDate {
+  font-weight: 600;
+}
+.miniDay:hover .miniDate {
+  box-shadow: inset 0 0 0 1px var(--element-border);
+}
+.miniDay[aria-current="date"] .miniDate {
+  background: var(--element-accent);
+  color: var(--element-ink);
+  font-weight: 600;
+}
 
-.dateJump { min-height: 44px; padding-inline: 10px 32px; font-weight: 500; }
-.calendarViewport { flex: 1; min-width: 0; min-height: 0; }
-.scrollThumb { background: var(--element-ink); }
-.calendar :global(.fc-scrollgrid-section-header.fc-scrollgrid-section-sticky > *) { background: var(--element-surface); z-index: 5; }
-.calendar { min-width: 580px; }
-.calendar[data-view='timeGridDay'] { min-width: 0; }
+.dateJump {
+  min-height: 44px;
+  padding-inline: 10px 32px;
+  font-weight: 500;
+}
+.calendarViewport {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.scrollThumb {
+  background: var(--element-ink);
+}
+.calendar
+  :global(.fc-scrollgrid-section-header.fc-scrollgrid-section-sticky > *) {
+  background: var(--element-surface);
+  z-index: 5;
+}
+.calendar {
+  min-width: 580px;
+}
+.calendar[data-view="timeGridDay"] {
+  min-width: 0;
+}
 .calendar :global(.fc) {
   --fc-border-color: var(--element-border);
   --fc-page-bg-color: var(--element-surface);
@@ -37,34 +120,116 @@
   --fc-highlight-color: var(--element-accent);
   font-size: 12px;
 }
-.calendar :global(.fc-timegrid-slot) { height: 56px; }
-.calendar :global(.fc-scrollgrid-section-header .fc-scroller) { overflow: hidden !important; }
-.calendar :global(.fc-timegrid-slot-label) { vertical-align: top; font-size: 11px; color: var(--element-muted); }
-.calendar :global(.fc-col-header-cell) { border: 0; }
-.calendar :global(.fc-timegrid-event-harness) { margin: 4px 3px; }
-.calendar :global(.fc-timegrid-event) { inset-block-end: 2px; }
-.calendar :global(.fc-scrollgrid) { border-inline-start: 0; }
-.calendar :global(.fc-scrollgrid td:last-child) { border-inline-end: 0; }
+.calendar :global(.fc-timegrid-slot) {
+  height: 56px;
+}
+.calendar :global(.fc-scrollgrid-section-header .fc-scroller) {
+  overflow: hidden !important;
+}
+.calendar :global(.fc-timegrid-slot-label) {
+  vertical-align: top;
+  font-size: 11px;
+  color: var(--element-muted);
+}
+.calendar :global(.fc-col-header-cell) {
+  border: 0;
+}
+.calendar :global(.fc-timegrid-event-harness) {
+  margin: 4px 3px;
+}
+.calendar :global(.fc-timegrid-event) {
+  inset-block-end: 2px;
+}
+.calendar :global(.fc-scrollgrid) {
+  border-inline-start: 0;
+}
+.calendar :global(.fc-scrollgrid td:last-child) {
+  border-inline-end: 0;
+}
 
-.selectedDay { background: var(--element-secondary); }
-.dayNumber { border-radius: 50%; min-width: 36px; line-height: 36px; }
-.selectedDay .dayNumber { background: var(--element-accent); }
-.event { border: 1px solid transparent; border-radius: 13px; background: #fff; box-shadow: none; cursor: pointer; }
-.eventTime { white-space: nowrap; }
-.groupEvent, .groupLegend { background: var(--element-border); }
-.activeEvent { background: var(--element-accent); border-color: var(--element-ink); }
-.eventContent { min-height: 100%; height: 100%; padding: 4px 8px; color: var(--element-ink); overflow: hidden; }
-.calendar[data-view='dayGridMonth'] .eventContent { padding: 3px 5px; flex-direction: row; align-items: center; gap: 5px; }
-.groupLegend, .studentLegend { width: 12px; height: 12px; border-radius: 4px; }
-.studentLegend { background: #fff; border: 1px solid var(--element-border); }
-.lessonPopover { max-width: calc(100vw - 24px); background: var(--element-surface); border-top: 4px solid var(--element-accent); }
-.lessonDetailIcon { display: grid; place-items: center; width: 34px; height: 34px; flex: 0 0 34px; background: var(--element-secondary); border-radius: 12px; }
-.calendar :global(.fc-highlight) { border: 1px solid var(--element-ink); border-radius: 9px; }
+.selectedDay {
+  background: var(--element-secondary);
+}
+.dayNumber {
+  border-radius: 50%;
+  min-width: 36px;
+  line-height: 36px;
+}
+.selectedDay .dayNumber {
+  background: var(--element-accent);
+}
+.event {
+  border: 1px solid transparent;
+  border-radius: 13px;
+  background: #fff;
+  box-shadow: none;
+  cursor: pointer;
+}
+.eventTime {
+  white-space: nowrap;
+}
+.groupEvent,
+.groupLegend {
+  background: var(--element-border);
+}
+.activeEvent {
+  background: var(--element-accent);
+  border-color: var(--element-ink);
+}
+.eventContent {
+  min-height: 100%;
+  height: 100%;
+  padding: 4px 8px;
+  color: var(--element-ink);
+  overflow: hidden;
+}
+.calendar[data-view="dayGridMonth"] .eventContent {
+  padding: 3px 5px;
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+}
+.groupLegend,
+.studentLegend {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+}
+.studentLegend {
+  background: #fff;
+  border: 1px solid var(--element-border);
+}
+.lessonPopover {
+  max-width: calc(100vw - 24px);
+  background: var(--element-surface);
+  border: none;
+  border-radius: 24px;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+}
+.lessonDetailIcon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  background: var(--element-secondary);
+  border-radius: 12px;
+}
+.calendar :global(.fc-highlight) {
+  border: 1px solid var(--element-ink);
+  border-radius: 9px;
+}
 
 @media (max-width: 1150px) {
-  .layout { grid-template-columns: minmax(0, 1fr); }
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 @media (max-width: 600px) {
-  .calendarPanel { height: max(420px, calc(100dvh - 166px)); }
 }
 
+.eventIcons img {
+  width: 14px;
+  height: 14px;
+}

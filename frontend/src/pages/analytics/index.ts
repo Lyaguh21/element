@@ -1,2 +1,1 @@
-export { AnalyticsPage } from './ui/analytics-page';
-
+export { AnalyticsPage } from "./ui/analytics-page";

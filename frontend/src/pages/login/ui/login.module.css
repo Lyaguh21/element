@@ -9,12 +9,12 @@
 }
 
 .page::before {
-  content: '';
+  content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background: url('/assets/login-background.svg') center / 100% 100% no-repeat;
+  background: url("/assets/login-background.svg") center / 100% 100% no-repeat;
 }
 
 .card {
@@ -23,7 +23,9 @@
   border: 1px solid var(--element-border);
   border-radius: var(--mantine-radius-xl);
   background: var(--mantine-color-white);
-  box-shadow: 0 4px 14px rgb(21 24 19 / 4%), 0 24px 56px rgb(21 24 19 / 8%);
+  box-shadow:
+    0 4px 14px rgb(21 24 19 / 4%),
+    0 24px 56px rgb(21 24 19 / 8%);
 }
 
 .title {
@@ -33,5 +35,7 @@
 }
 
 @media (max-width: 600px) {
-  .page::before { opacity: 0.65; }
+  .page::before {
+    opacity: 0.65;
+  }
 }

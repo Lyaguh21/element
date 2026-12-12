@@ -1,18 +1,34 @@
-import { IconArrowUpRight, IconCheck, IconFileText, IconSparkles } from '@tabler/icons-react';
-import { PrimaryButton } from '../components/button';
-import { Reveal } from '../ui';
+import {
+  IconArrowUpRight,
+  IconCheck,
+  IconFileText,
+  IconSparkles,
+} from "@tabler/icons-react";
+import { PrimaryButton } from "../components/button";
+import { Reveal } from "../ui";
 
 export function Ai() {
   return (
-    <section id="ai" className="section-space screen-section flex flex-col justify-center bg-[#edf1e8]" aria-labelledby="ai-title">
+    <section
+      id="ai"
+      className="section-space screen-section flex flex-col justify-center bg-[#edf1e8]"
+      aria-labelledby="ai-title"
+    >
       <div className="shell split ai-layout">
         <Reveal className="space-y-7">
-          <h2 id="ai-title" className="text-[clamp(50px,7vw,100px)] leading-[.98] font-medium tracking-[-.065em]">Элемент AI</h2>
+          <h2
+            id="ai-title"
+            className="text-[clamp(50px,7vw,100px)] leading-[.98] font-medium tracking-[-.065em]"
+          >
+            Элемент AI
+          </h2>
           <p className="max-w-[37ch] text-lg leading-[1.55] text-muted sm:text-xl">
-            Создавайте материалы, адаптируйте задания под учеников и проверяйте развёрнутые ответы с ИИ.
+            Создавайте материалы, адаптируйте задания под учеников и проверяйте
+            развёрнутые ответы с ИИ.
           </p>
           <PrimaryButton href="#pro">
-            Открыть возможности Pro <IconArrowUpRight size={16} aria-hidden="true" />
+            Открыть возможности Pro{" "}
+            <IconArrowUpRight size={16} aria-hidden="true" />
           </PrimaryButton>
         </Reveal>
         <Reveal delay={0.09}>
@@ -29,7 +45,8 @@ export function Ai() {
                   <IconFileText size={17} aria-hidden="true" /> Ответ ученика
                 </p>
                 <blockquote className="max-w-[43ch] text-base leading-relaxed">
-                  «В молекуле N₂ связь ковалентная неполярная, потому что атомы имеют одинаковую электроотрицательность».
+                  «В молекуле N₂ связь ковалентная неполярная, потому что атомы
+                  имеют одинаковую электроотрицательность».
                 </blockquote>
               </div>
               <div className="space-y-4 rounded-control border border-[#dce7b9] bg-[#f5f9e9] p-4 sm:p-5">
@@ -39,7 +56,10 @@ export function Ai() {
                     <IconCheck size={16} aria-hidden="true" /> 2 из 2 баллов
                   </p>
                 </div>
-                <p className="max-w-[43ch] text-sm leading-relaxed text-muted sm:text-base">Тип связи определён верно. Объяснение соответствует критериям оценивания.</p>
+                <p className="max-w-[43ch] text-sm leading-relaxed text-muted sm:text-base">
+                  Тип связи определён верно. Объяснение соответствует критериям
+                  оценивания.
+                </p>
               </div>
             </div>
             <p className="border-t border-border px-5 py-4 text-xs leading-relaxed text-muted sm:px-7 sm:text-sm">

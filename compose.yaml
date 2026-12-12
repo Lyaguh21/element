@@ -1,4 +1,33 @@
 services:
+  bucket:
+    image: rustfs/rustfs:latest
+    environment:
+      RUSTFS_ACCESS_KEY: element-local
+      RUSTFS_SECRET_KEY: element-local-dev
+      RUSTFS_VOLUMES: /data
+    ports:
+      - "127.0.0.1:9000:9000"
+    volumes:
+      - courses-data:/data
+  document-proxy:
+    image: nginx:alpine
+    depends_on: [documents]
+    networks: [default, documents]
+    ports:
+      - "127.0.0.1:9071:80"
+    volumes:
+      - ./backend/documents/proxy.conf:/etc/nginx/conf.d/default.conf:ro
+  documents:
+    build: ./backend/documents
+    mem_limit: 1g
+    pids_limit: 128
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [documents]
+
   postgres:
     image: postgres:17
     environment:
@@ -33,5 +62,9 @@ services:
         rm -rf /output/_next /output/_not-found /output/assets
         cp -R /site/. /output/
 
+networks:
+  documents:
+    internal: true
 volumes:
+  courses-data:
   postgres-data:

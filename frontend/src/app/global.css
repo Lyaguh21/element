@@ -1,29 +1,44 @@
+@import "@fontsource/roboto/400.css";
 @font-face {
   font-family: Rubik;
-  src: url('/assets/rubik.ttf') format('truetype');
+  src: url("/assets/rubik.ttf") format("truetype");
   font-weight: 300 900;
   font-display: swap;
 }
 
-@font-face {
-  font-family: Comfortaa;
-  src: url('/assets/comfortaa.ttf') format('truetype');
-  font-weight: 300 700;
-  font-display: swap;
+body {
+  min-width: 320px;
 }
 
-body { min-width: 320px; }
-
-html { scrollbar-color: var(--element-ink) transparent; }
+html {
+  scrollbar-color: var(--element-ink) transparent;
+}
 @supports selector(::-webkit-scrollbar) {
-  html { scrollbar-color: auto; }
-  html::-webkit-scrollbar { width: 14px; height: 14px; background: transparent; }
-  html::-webkit-scrollbar-track { background: transparent; }
-  html::-webkit-scrollbar-thumb { border: 0; border-radius: 7px; background: var(--element-ink); }
-  html::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+  html {
+    scrollbar-color: auto;
+  }
+  html::-webkit-scrollbar {
+    width: 14px;
+    height: 14px;
+    background: transparent;
+  }
+  html::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  html::-webkit-scrollbar-thumb {
+    border: 0;
+    border-radius: 7px;
+    background: var(--element-ink);
+  }
+  html::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
 }
 
-
-.element-field:not([data-variant='unstyled']):not(:disabled):not([data-disabled]) {
+.element-field:not([data-variant="unstyled"]):not(:disabled):not(
+    [data-disabled]
+  ) {
   background: var(--mantine-color-white);
 }

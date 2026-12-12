@@ -1,1 +1,1 @@
-export { SectionPage } from './ui/section-page';
+export { SectionPage } from "./ui/section-page";
