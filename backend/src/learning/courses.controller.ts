@@ -1,3 +1,13 @@
+import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { writeFile, readFile, unlink } from "node:fs/promises";
+import {
+  HttpException,
+  ConflictException,
+  NotFoundException,
+} from "@nestjs/common";
+import type { Entry } from "./archive-plan.js";
 import { serveAsset } from "./bucket.js";
 import {
   BadRequestException,
@@ -95,12 +105,14 @@ export class CoursesController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body("version") version: number,
     @Body("path") path: unknown,
+    @Body("source") source: unknown,
   ) {
     return this.courses.createHomework(
       await this.tutor(request),
       id,
       positiveVersion(version),
       path,
+      source,
     );
   }
 
@@ -112,23 +124,136 @@ export class CoursesController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body() archive: unknown,
   ) {
-    return this.courses.previewArchive(await this.tutor(request), id, archive);
+    const cabinet = await this.tutor(request);
+    if (
+      [...this.previews.values()].filter((item) => item.cabinet === cabinet)
+        .length >= 5
+    )
+      throw new ConflictException(
+        "Слишком много открытых архивов. Закройте предыдущие предпросмотры или подождите 30 минут.",
+      );
+    const result = await this.courses.previewArchive(cabinet, id, archive);
+    const token = randomUUID();
+    const file = join(tmpdir(), "element-" + token + ".zip");
+    await writeFile(file, archive as Buffer, { flag: "wx", mode: 0o600 });
+    this.previews.set(token, { cabinet, id, file, entries: result.entries });
+    setTimeout(() => {
+      if (this.previews.delete(token)) void unlink(file).catch(() => {});
+    }, 30 * 60_000).unref();
+    return { ...result, token };
   }
-
-  @Post(":id/archives")
-  @Throttle({ default: { limit: 6, ttl: 60_000 } })
-  async importArchive(
+  private previews = new Map<
+    string,
+    { cabinet: string; id: string; file: string; entries: Entry[] }
+  >();
+  private jobs = new Map<
+    string,
+    {
+      token: string;
+      done: number;
+      total: number;
+      finished: boolean;
+      error?: string;
+      warnings?: string[];
+      createdTests?: number;
+    }
+  >();
+  private previewFor(cabinet: string, id: string, token: string) {
+    const data = this.previews.get(token);
+    if (!data || data.cabinet !== cabinet || data.id !== id)
+      throw new NotFoundException(
+        "Загрузите архив заново. Предпросмотр действует 30 минут.",
+      );
+    return data;
+  }
+  @Post(":id/archives/discard")
+  @HttpCode(204)
+  async discard(
     @Req() request: Request,
     @Param("id", ParseUUIDPipe) id: string,
-    @Query("version") version: string,
-    @Body() archive: unknown,
+    @Body("token") token: string,
   ) {
-    return this.courses.importArchive(
-      await this.tutor(request),
-      id,
-      positiveVersion(version),
-      archive,
+    const cabinet = await this.tutor(request);
+    const data = this.previews.get(token);
+    if (data?.cabinet === cabinet && data.id === id) {
+      this.previews.delete(token);
+      await unlink(data.file).catch(() => {});
+    }
+  }
+  @Post(":id/archives/suggest")
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async suggest(
+    @Req() request: Request,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body("token") token: string,
+    @Body("content") content: boolean,
+  ) {
+    const cabinet = await this.tutor(request);
+    const plan = this.previewFor(cabinet, id, token);
+    return this.courses.suggest(
+      cabinet,
+      plan.entries,
+      content === true ? await readFile(plan.file) : undefined,
     );
+  }
+  @Get(":id/archives/status")
+  async status(
+    @Req() request: Request,
+    @Param("id", ParseUUIDPipe) id: string,
+  ) {
+    const cabinet = await this.tutor(request);
+    return this.jobs.get(cabinet + ":" + id) ?? { finished: true };
+  }
+  @Post(":id/archives")
+  @Throttle({ default: { limit: 6, ttl: 60_000 } })
+  async start(
+    @Req() request: Request,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body("token") token: string,
+    @Body("version") version: number,
+    @Body("entries") entries: unknown,
+  ) {
+    const cabinet = await this.tutor(request);
+    const key = cabinet + ":" + id;
+    const { file } = this.previewFor(cabinet, id, token);
+    if (this.jobs.get(key)?.finished === false)
+      throw new ConflictException("Импорт уже запущен");
+    positiveVersion(version);
+    if (!Array.isArray(entries))
+      throw new BadRequestException("Проверьте структуру");
+    this.previews.delete(token);
+    const job = { token, done: 0, total: entries.length + 1, finished: false };
+    this.jobs.set(key, job);
+    void readFile(file)
+      .then((data) =>
+        this.courses.importArchive(
+          cabinet,
+          id,
+          version,
+          data,
+          entries,
+          (done, total) => Object.assign(job, { done, total }),
+        ),
+      )
+      .then(({ warnings, createdTests }) => {
+        Object.assign(job, { warnings, createdTests, done: job.total });
+      })
+      .catch((error) => {
+        Object.assign(job, {
+          error:
+            error instanceof HttpException
+              ? error.message
+              : "Не удалось загрузить курс",
+        });
+      })
+      .finally(() => {
+        job.finished = true;
+        void unlink(file).catch(() => {});
+        setTimeout(() => {
+          if (this.jobs.get(key) === job) this.jobs.delete(key);
+        }, 3600000).unref();
+      });
+    return { token };
   }
 
   @Post(":id/assets")

@@ -12,7 +12,7 @@ export const testDraftPrompt = [
 
 export const courseArchivePrompt = [
   "Подготовь структуру учебного курса по предоставленному списку файлов или архиву. Сохрани исходные материалы и исключи персональные данные.",
-  "Используй иерархию раздел → подраздел → урок → материалы. В корне ZIP размести папки разделов и course.json.",
+  "Используй иерархию раздел → тема → урок → материалы или раздел → тема → подтема → урок → материалы. В корне ZIP размести папки разделов и course.json.",
   "Укажи в course.json объект {schemaVersion:1, title, subject, sections, unclassified}. В sections перечисли объекты {title, children}.",
   'Папка внутри раздела — {type:"folder", title, children}. Урок — {type:"lesson", title, materials}.',
   'Файл — {type:"file", title, path}. Редактируемый текст — {type:"text", title, markdown}. Сохраняй формулы в Markdown и экранируй обратные косые черты в JSON.',

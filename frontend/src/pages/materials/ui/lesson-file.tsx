@@ -11,7 +11,7 @@ import {
 } from "@mantine/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import type { Course, CourseNode } from "@/entities/course";
+import type { Course } from "@/entities/course";
 import { saveCourse } from "@/entities/course";
 import { api } from "@/shared/api/http";
 import { useActionNotification } from "@/shared/lib/use-action-notification";
@@ -86,49 +86,13 @@ export function LessonFile({ url, name }: { url: string; name: string }) {
   );
 }
 
-function addToFolder(
-  course: Course,
-  folders: string[],
-  title: string,
-  path: string,
-) {
-  const sectionTitle = folders.length > 1 ? folders.shift()! : "Материалы";
-  let section = course.outline.sections.find(
-    (item) => item.title === sectionTitle,
-  );
-  if (!section) {
-    section = { title: sectionTitle, children: [] };
-    course.outline.sections.push(section);
-  }
-  let nodes: CourseNode[] = section.children;
-  const lessonTitle = folders.pop() || "Введение";
-  for (const label of folders) {
-    let folder = nodes.find(
-      (node) => node.type === "folder" && node.title === label,
-    );
-    if (folder?.type !== "folder") {
-      folder = { type: "folder", title: label, children: [] };
-      nodes.push(folder);
-    }
-    nodes = folder.children;
-  }
-  let lesson = nodes.find(
-    (node) => node.type === "lesson" && node.title === lessonTitle,
-  );
-  if (lesson?.type !== "lesson") {
-    lesson = { type: "lesson", title: lessonTitle, materials: [] };
-    nodes.push(lesson);
-  }
-  lesson.materials.push({ type: "file", title, path });
-}
-
 export function CourseUpload({
   course,
   selected,
   refresh,
 }: {
   course: Course;
-  selected?: number[];
+  selected: number[];
   refresh: (course: Course) => void;
 }) {
   const notify = useActionNotification();
@@ -136,14 +100,8 @@ export function CourseUpload({
   const upload = useMutation({
     mutationFn: async (files: File[]) => {
       const draft = structuredClone(course);
-      const lesson = selected && nodeAt(draft.outline, selected).node;
-      if (
-        !selected &&
-        files.some((file) => file.webkitRelativePath.split("/").length !== 5)
-      )
-        throw new Error(
-          "Нужна папка курса с разделами, подразделами и уроками",
-        );
+      const lesson = nodeAt(draft.outline, selected).node;
+      if (lesson?.type !== "lesson") throw new Error("Выберите урок");
       if (files.some((file) => !file.size || file.size > 50 * 1024 * 1024))
         throw new Error("Нужны непустые файлы до 50 МБ каждый");
       for (const [index, file] of files.entries()) {
@@ -157,15 +115,7 @@ export function CourseUpload({
           file,
           "application/octet-stream",
         );
-        if (lesson?.type === "lesson")
-          lesson.materials.push({ type: "file", title: file.name, path });
-        else
-          addToFolder(
-            draft,
-            file.webkitRelativePath.split("/").slice(1, -1),
-            file.name,
-            path,
-          );
+        lesson.materials.push({ type: "file", title: file.name, path });
       }
       return saveCourse(draft);
     },
@@ -177,34 +127,15 @@ export function CourseUpload({
   });
   return (
     <FileButton
-      accept={
-        selected
-          ? ".pdf,.doc,.docx,.ppt,.pptx,.png,.jpeg,.jpg,.gif,.webp"
-          : undefined
-      }
+      accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpeg,.jpg,.gif,.webp"
       multiple
-      inputProps={
-        selected
-          ? {}
-          : ({
-              webkitdirectory: "",
-            } as React.InputHTMLAttributes<HTMLInputElement>)
-      }
       onChange={(files) => {
         if (files.length) upload.mutate(files);
       }}
     >
       {(props) => (
-        <Button
-          {...props}
-          disabled={upload.isPending}
-          variant={selected ? "light" : "filled"}
-        >
-          {upload.isPending
-            ? progress
-            : selected
-              ? "Загрузить файл"
-              : "Загрузить папку"}
+        <Button {...props} disabled={upload.isPending} variant="light">
+          {upload.isPending ? progress : "Загрузить файл"}
         </Button>
       )}
     </FileButton>

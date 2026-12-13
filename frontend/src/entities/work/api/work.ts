@@ -16,6 +16,7 @@ export const questionKinds = {
 export type QuestionType = keyof typeof questionKinds;
 export type Question = {
   imageId?: string;
+  extraImages?: string[];
   type: QuestionType;
   text: string;
   options?: string[];

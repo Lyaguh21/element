@@ -14,6 +14,7 @@ import {
 } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useLocation } from "react-router";
+import { useState } from "react";
 import {
   homeFor,
   replaceSession,
@@ -44,7 +45,9 @@ export function LoginPage() {
   const session = useQuery(sessionQuery);
   const signOut = useSignOut();
   const notify = useActionNotification();
+  const [validation, setValidation] = useState("");
   const login = useMutation({
+    gcTime: 0,
     mutationFn: (values: { login: string; password: string }) =>
       api<Account>("session", "POST", values),
     onSuccess: (account) => {
@@ -56,6 +59,7 @@ export function LoginPage() {
     },
   });
   const update = useMutation({
+    gcTime: 0,
     mutationFn: (values: { password: string; newPassword: string }) =>
       api("account/password", "PUT", values),
     onSuccess: () => {
@@ -68,6 +72,10 @@ export function LoginPage() {
     return <Navigate to={safeReturn(state, session.data)} replace />;
 
   const changing = !!session.data?.mustChangePassword;
+  const temporary =
+    changing && login.data?.id === session.data?.id
+      ? login.variables?.password
+      : undefined;
   const error = changing ? (update.error ?? signOut.error) : login.error;
   const busy = login.isPending || update.isPending || signOut.isPending;
 
@@ -111,20 +119,37 @@ export function LoginPage() {
           {session.isSuccess && (
             <Stack
               gap={16}
-              key={changing ? "password-change" : "login"}
+              key={changing ? session.data?.id : "login"}
               renderRoot={(props) => (
                 <form
                   {...props}
+                  onInput={() => {
+                    setValidation("");
+                    if (update.isError) update.reset();
+                  }}
                   onSubmit={(event) => {
                     event.preventDefault();
                     const fields = new FormData(event.currentTarget);
-                    const password = String(fields.get("password") ?? "");
-                    if (changing)
-                      update.mutate({
-                        password,
-                        newPassword: String(fields.get("newPassword") ?? ""),
-                      });
-                    else
+                    const password =
+                      temporary ?? String(fields.get("password") ?? "");
+                    if (changing) {
+                      const newPassword = String(
+                        fields.get("newPassword") ?? "",
+                      );
+                      if (newPassword !== fields.get("confirmation")) {
+                        setValidation(
+                          "Пароли не совпадают. Повторите новый пароль.",
+                        );
+                        return;
+                      }
+                      if (newPassword === password) {
+                        setValidation(
+                          "Новый пароль должен отличаться от временного.",
+                        );
+                        return;
+                      }
+                      update.mutate({ password, newPassword });
+                    } else
                       login.mutate({
                         login: String(fields.get("login") ?? "").trim(),
                         password,
@@ -148,43 +173,62 @@ export function LoginPage() {
                   disabled={busy}
                 />
               )}
-              <PasswordInput
-                size="lg"
-                placeholder={
-                  changing ? "Введите временный пароль" : "Введите пароль"
-                }
-                visibilityToggleButtonProps={{
-                  "aria-label": "Показать или скрыть пароль",
-                }}
-                name="password"
-                label={changing ? "Временный пароль" : "Пароль"}
-                autoComplete="current-password"
-                required
-                withAsterisk={false}
-                maxLength={128}
-                disabled={busy}
-              />
-              {changing && (
+              {!temporary && (
                 <PasswordInput
                   size="lg"
-                  placeholder="Введите новый пароль"
+                  placeholder={
+                    changing ? "Введите временный пароль" : "Введите пароль"
+                  }
                   visibilityToggleButtonProps={{
-                    "aria-label": "Показать или скрыть новый пароль",
+                    "aria-label": "Показать или скрыть пароль",
                   }}
-                  name="newPassword"
-                  label="Новый пароль"
-                  description="Не менее 12 символов"
-                  autoComplete="new-password"
+                  name="password"
+                  label={changing ? "Временный пароль" : "Пароль"}
+                  autoComplete="current-password"
                   required
                   withAsterisk={false}
-                  minLength={12}
                   maxLength={128}
                   disabled={busy}
                 />
               )}
-              {error && (
+              {changing && (
+                <>
+                  <PasswordInput
+                    size="lg"
+                    placeholder="Введите новый пароль"
+                    visibilityToggleButtonProps={{
+                      "aria-label": "Показать или скрыть новый пароль",
+                    }}
+                    name="newPassword"
+                    label="Новый пароль"
+                    description="Не менее 6 символов"
+                    autoComplete="new-password"
+                    required
+                    withAsterisk={false}
+                    minLength={6}
+                    maxLength={128}
+                    disabled={busy}
+                  />
+                  <PasswordInput
+                    size="lg"
+                    name="confirmation"
+                    label="Повторите новый пароль"
+                    placeholder="Введите новый пароль ещё раз"
+                    autoComplete="new-password"
+                    visibilityToggleButtonProps={{
+                      "aria-label": "Показать или скрыть подтверждение пароля",
+                    }}
+                    required
+                    withAsterisk={false}
+                    minLength={6}
+                    maxLength={128}
+                    disabled={busy}
+                  />
+                </>
+              )}
+              {(validation || error) && (
                 <Alert color="red" role="alert">
-                  {error.message}
+                  {validation || error?.message}
                 </Alert>
               )}
               <Button type="submit" mt={4} h={50} loading={busy}>
@@ -192,9 +236,11 @@ export function LoginPage() {
               </Button>
               {changing && (
                 <Button
+                  type="button"
                   variant="subtle"
                   disabled={busy}
                   onClick={() => {
+                    setValidation("");
                     login.reset();
                     update.reset();
                     signOut.mutate();

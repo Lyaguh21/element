@@ -26,7 +26,12 @@ import {
   ThemeIcon,
   Title,
 } from "@mantine/core";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { AssetIcon } from "@/shared/ui/asset-icon";
@@ -39,7 +44,7 @@ import {
 import { FormulaText } from "@/shared/ui/formula-text";
 import type { Course, CourseNode } from "@/entities/course";
 import { nodeAt } from "../model/course-outline";
-import { ArchiveDialog } from "./archive-dialog";
+import { ArchiveDialog, ArchiveStatus } from "./archive-dialog";
 import { CourseForm } from "./course-form";
 import { StructureEditor } from "./structure-editor";
 import { CourseTests } from "./course-tests";
@@ -104,19 +109,23 @@ function CourseEditor({ course }: { course: Course }) {
   const activeLesson =
     current.node?.type === "lesson" ? current.node : undefined;
 
-  const assignment = useQuery({
-    ...testQuery(course.id, activeLesson?.homeworkId ?? ""),
-    enabled: !!activeLesson?.homeworkId,
+  const ids = [
+    ...(activeLesson?.homeworkId ? [activeLesson.homeworkId] : []),
+    ...(activeLesson?.homeworkIds ?? []),
+  ];
+  const assignments = useQueries({
+    queries: ids.map((id) => testQuery(course.id, id)),
   });
   const navigate = useNavigate();
   const homework = useMutation({
-    mutationFn: () =>
+    mutationFn: (source: string | undefined) =>
       api<{ updated: Course; homeworkId: string }>(
         "learning/courses/" + course.id + "/homework",
         "POST",
         {
           version: course.version,
           path: selected,
+          source,
         },
       ),
     onSuccess: ({ updated, homeworkId }) => {
@@ -235,6 +244,7 @@ function CourseEditor({ course }: { course: Course }) {
         ]}
         classNames={{ root: styles.segments, indicator: styles.selected }}
       />
+      <ArchiveStatus course={course} />
       {tab === "tests" ? (
         <CourseTests courseId={course.id} />
       ) : tab === "participants" ? (
@@ -257,13 +267,17 @@ function CourseEditor({ course }: { course: Course }) {
                     </Menu.Item>
                     <Menu.Item
                       onClick={() => openAction("folder")}
-                      disabled={selected.length !== 1}
+                      disabled={
+                        !current.children || ![1, 2].includes(selected.length)
+                      }
                     >
-                      Новый подраздел
+                      {selected.length === 2 ? "Новая подтема" : "Новая тема"}
                     </Menu.Item>
                     <Menu.Item
                       onClick={() => openAction("lesson")}
-                      disabled={selected.length !== 2 || !current.children}
+                      disabled={
+                        ![2, 3].includes(selected.length) || !current.children
+                      }
                     >
                       Новый урок
                     </Menu.Item>
@@ -276,7 +290,6 @@ function CourseEditor({ course }: { course: Course }) {
                   </Menu.Dropdown>
                 </Menu>
               </Group>
-              <CourseUpload course={course} refresh={refresh} />
               {course.outline.sections.length > 0 && (
                 <TextInput
                   value={search}
@@ -315,26 +328,12 @@ function CourseEditor({ course }: { course: Course }) {
                     </Text>
                   </Stack>
                   <Group gap={8}>
-                    {activeLesson.homeworkId ? (
-                      <Button
-                        component={Link}
-                        to={
-                          "/materials/courses/" +
-                          course.id +
-                          "/tests/" +
-                          activeLesson.homeworkId
-                        }
-                      >
-                        Редактировать ДЗ
-                      </Button>
-                    ) : (
-                      <Button
-                        loading={homework.isPending}
-                        onClick={() => homework.mutate(undefined)}
-                      >
-                        Создать ДЗ
-                      </Button>
-                    )}
+                    <Button
+                      loading={homework.isPending}
+                      onClick={() => homework.mutate(undefined)}
+                    >
+                      Создать тест
+                    </Button>
                     <CourseUpload
                       course={course}
                       selected={selected}
@@ -369,6 +368,30 @@ function CourseEditor({ course }: { course: Course }) {
                           save.mutate({ ...course, outline });
                         }}
                       />
+                      {material.type === "file" &&
+                        /\.(docx?|pdf)$/i.test(material.path) &&
+                        plan?.aiAgentAvailable && (
+                          <Button
+                            size="xs"
+                            variant="light"
+                            leftSection={<IconSparkles size={16} />}
+                            disabled={homework.isPending || save.isPending}
+                            loading={
+                              homework.isPending &&
+                              homework.variables === material.path
+                            }
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  "Создать отдельный тест? При необходимости работа и файл ответов из урока будут отправлены в OpenRouter. Тест станет доступен ученикам, а исходник будет скрыт.",
+                                )
+                              )
+                                homework.mutate(material.path);
+                            }}
+                          >
+                            Создать тест из файла
+                          </Button>
+                        )}
                       <ActionIcon
                         aria-label={"Удалить " + material.title}
                         disabled={save.isPending}
@@ -391,11 +414,13 @@ function CourseEditor({ course }: { course: Course }) {
                     </Group>
                   </Paper>
                 ))}
-                {activeLesson.homeworkId && (
-                  <Paper className={styles.secondary} p={16}>
+                {assignments.map((assignment, i) => (
+                  <Paper key={ids[i]} className={styles.secondary} p={16}>
                     <Stack gap={8}>
                       <Group justify="space-between">
-                        <Title order={3}>Домашнее задание</Title>
+                        <Title order={3}>
+                          {assignment.data?.title ?? "Работа"}
+                        </Title>
                         {assignment.data && (
                           <Badge
                             className={styles.badge}
@@ -409,7 +434,6 @@ function CourseEditor({ course }: { course: Course }) {
                       </Group>
                       {assignment.data && (
                         <>
-                          <Text fw={500}>{assignment.data.title}</Text>
                           <Text size="sm" c="dimmed">
                             Вопросов: {assignment.data.questions.length} ·{" "}
                             {assignment.data.durationMinutes
@@ -426,8 +450,18 @@ function CourseEditor({ course }: { course: Course }) {
                         }}
                       />
                     </Stack>
+                    <Button
+                      component={Link}
+                      to={
+                        "/materials/courses/" + course.id + "/tests/" + ids[i]
+                      }
+                      variant="light"
+                      mt={12}
+                    >
+                      Редактировать тест
+                    </Button>
                   </Paper>
-                )}
+                ))}
                 {!activeLesson.materials.length && (
                   <Text c="dimmed" size="sm">
                     В уроке пока нет материалов.
@@ -457,12 +491,22 @@ function CourseEditor({ course }: { course: Course }) {
                     {current.children ? (
                       selected.length === 1 ? (
                         <Button onClick={() => openAction("folder")}>
-                          Создать подраздел
+                          Создать тему
                         </Button>
                       ) : (
-                        <Button onClick={() => openAction("lesson")}>
-                          Создать урок
-                        </Button>
+                        <>
+                          {selected.length === 2 && (
+                            <Button
+                              variant="light"
+                              onClick={() => openAction("folder")}
+                            >
+                              Создать подтему
+                            </Button>
+                          )}
+                          <Button onClick={() => openAction("lesson")}>
+                            Создать урок
+                          </Button>
+                        </>
                       )
                     ) : (
                       <>
@@ -514,15 +558,12 @@ function CourseEditor({ course }: { course: Course }) {
           onSubmit={(metadata) => save.mutate({ ...course, ...metadata })}
         />
       )}
+
       {importing && (
         <ArchiveDialog
           course={course}
+          pro={!!plan?.aiAgentAvailable}
           onClose={() => setImporting(false)}
-          onImport={(updated) => {
-            refresh(updated);
-            setImporting(false);
-            notify("Материалы добавлены в курс");
-          }}
         />
       )}
       {!!action && (
@@ -535,7 +576,13 @@ function CourseEditor({ course }: { course: Course }) {
           size={610}
           padding={24}
           radius="xl"
-          title={actionTitles[action]}
+          title={
+            action === "folder"
+              ? selected.length === 2
+                ? "Создать подтему"
+                : "Создать тему"
+              : actionTitles[action]
+          }
           classNames={{
             content: styles.surface,
             header: styles.surface,

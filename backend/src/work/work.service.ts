@@ -101,6 +101,7 @@ function detail(delivery: Delivery, tutor: boolean) {
               type,
               text,
               imageId: question.imageId,
+              extraImages: question.extraImages,
               maxScore: question.maxScore,
               ...("options" in question ? { options: question.options } : {}),
               ...("left" in question ? { left: question.left } : {}),

@@ -27,6 +27,8 @@ async function storage() {
     throw new Error("S3 configuration incomplete");
   const Bucket = process.env.S3_BUCKET || "element-courses";
   client ??= new S3Client({
+    maxAttempts: 2,
+    requestHandler: { connectionTimeout: 5000, socketTimeout: 30000 },
     endpoint: local ? "http://127.0.0.1:9000" : process.env.S3_ENDPOINT,
     region: process.env.S3_REGION || "us-east-1",
     forcePathStyle: true,
@@ -75,12 +77,25 @@ export async function readObject(Key: string) {
   }
 }
 
+export type Picture = { task: number; page: number; box: number[] };
+export function renderDocument(
+  data: Uint8Array,
+  ext: string,
+): Promise<string[]>;
+export function renderDocument(
+  data: Uint8Array,
+  ext: string,
+  inspect: true,
+): Promise<{ pages: string[]; pictures: Picture[]; texts: string[] }>;
 export async function renderDocument(
   data: Uint8Array,
   ext: string,
-): Promise<string[]> {
+  inspect = false,
+) {
   const response = await fetch(
-    (process.env.DOCUMENT_URL || "http://127.0.0.1:9071") + "/" + ext,
+    (process.env.DOCUMENT_URL || "http://127.0.0.1:9071") +
+      (inspect ? "/inspect/" : "/") +
+      ext,
     {
       method: "POST",
       body: Buffer.from(data),
@@ -95,7 +110,8 @@ export async function renderDocument(
     throw new UnprocessableEntityException(
       "Не удалось открыть документ. Проверьте формат и размер.",
     );
-  return (await response.json()) as string[];
+  return (await response.json()) as
+    string[] | { pages: string[]; pictures: Picture[]; texts: string[] };
 }
 
 export async function storeFile(courseId: string, data: Buffer) {

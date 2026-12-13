@@ -124,7 +124,12 @@ export class LearningController {
           studentId: account.id,
           startedAt: { not: null },
           student: { archived: false },
-          assignment: { questions: { array_contains: [{ imageId: id }] } },
+          assignment: {
+            OR: [
+              { questions: { array_contains: [{ imageId: id }] } },
+              { questions: { array_contains: [{ extraImages: [id] }] } },
+            ],
+          },
         },
         select: { id: true },
       });
@@ -314,6 +319,8 @@ export class LearningController {
               item.text === question.text && item.type === question.type,
           );
           if (original?.imageId) question.imageId = original.imageId;
+          if (original?.extraImages)
+            question.extraImages = original.extraImages;
           if (original?.maxScore) question.maxScore = original.maxScore;
           if (original?.scoring) question.scoring = original.scoring;
         }

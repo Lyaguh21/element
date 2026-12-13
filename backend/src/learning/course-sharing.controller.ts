@@ -1,5 +1,5 @@
 import { serveAsset } from "./bucket.js";
-import { validateTestDraft } from "./import-contracts.js";
+import { workIds, validateTestDraft } from "./import-contracts.js";
 import {
   Post,
   BadRequestException,
@@ -253,16 +253,21 @@ export class CourseSharingController {
     const items = lessons(outline);
     const tests = await this.db.courseTest.findMany({
       where: { courseId: id, isHomework: true },
-      select: { id: true, questions: true },
+      select: { id: true, title: true, questions: true },
     });
-    const ready = new Set(
+    const ready = new Map(
       tests
         .filter((t) => Array.isArray(t.questions) && t.questions.length)
-        .map((t) => t.id),
+        .map((t) => [t.id, t.title]),
     );
-    for (const item of items)
-      if (item.homeworkId && !ready.has(item.homeworkId))
-        delete item.homeworkId;
+    for (const item of items) {
+      const works = workIds(item)
+        .filter((id) => ready.has(id))
+        .map((id) => ({ id, title: ready.get(id) }));
+      delete item.homeworkId;
+      delete item.homeworkIds;
+      Object.assign(item, { works });
+    }
     return {
       ...metadata,
       completed: enrollments[0].completed,
@@ -289,7 +294,7 @@ export class CourseSharingController {
       return nodes.some((node) =>
         node.type === "folder"
           ? contains(node.children)
-          : node.homeworkId === testId,
+          : workIds(node).includes(testId),
       );
     }
     if (

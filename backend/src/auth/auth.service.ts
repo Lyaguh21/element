@@ -118,10 +118,12 @@ export class AuthService {
     password: string,
     replacement: string,
   ) {
-    if (password === replacement)
-      throw new BadRequestException("Выберите другой пароль");
     if (!(await verifyPassword(password, account.passwordHash)))
-      throw new UnauthorizedException("Неверный пароль");
+      throw new UnauthorizedException("Неверный текущий пароль");
+    if (password === replacement)
+      throw new BadRequestException(
+        "Новый пароль должен отличаться от текущего.",
+      );
     const passwordHash = await hashPassword(replacement);
     await this.db.$transaction(async (tx) => {
       const result = await tx.account.updateMany({

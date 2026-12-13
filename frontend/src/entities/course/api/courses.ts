@@ -16,6 +16,8 @@ export type CourseNode =
       type: "lesson";
       lessonId?: string;
       homeworkId?: string;
+      homeworkIds?: string[];
+      works?: { id: string; title: string }[];
       title: string;
       materials: Material[];
     };
@@ -31,9 +33,10 @@ export type Course = Metadata & {
   updatedAt: string;
   studentIds?: string[];
 };
+export type ArchiveEntry = { path: string; route: string; kind: string };
 export type ArchivePreview = {
-  outline: Outline;
-  fileCount: number;
+  token: string;
+  entries: ArchiveEntry[];
   homeworkCount: number;
   documents: string[];
 };
@@ -62,8 +65,17 @@ export const saveCourse = (course: Course) =>
   });
 export const previewArchive = (id: string, zip: File) =>
   api<ArchivePreview>(`${root}/${id}/archives/preview`, "POST", zip);
-export const importArchive = (id: string, version: number, zip: File) =>
-  api<Course>(`${root}/${id}/archives?version=${version}`, "POST", zip);
+export const importArchive = (
+  id: string,
+  version: number,
+  token: string,
+  entries: ArchiveEntry[],
+) =>
+  api<{ token: string }>(root + "/" + id + "/archives", "POST", {
+    version,
+    token,
+    entries,
+  });
 export const assetUrl = (id: string, path: string) =>
   `/api/${root}/${id}/assets?${new URLSearchParams({ path })}`;
 export const promptsQuery = queryOptions({

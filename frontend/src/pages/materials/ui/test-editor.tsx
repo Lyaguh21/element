@@ -656,6 +656,7 @@ function Editor({ initial }: { initial: CourseTest }) {
                     update({
                       ...changeKind(value as QuestionType, question.text),
                       imageId: question.imageId,
+                      extraImages: question.extraImages,
                     });
                   }}
                 />
@@ -713,22 +714,33 @@ function Editor({ initial }: { initial: CourseTest }) {
                   </Button>
                 )}
               </FileButton>
-              {question.imageId && (
-                <Stack>
-                  <Image
-                    fit="contain"
-                    mah={300}
-                    src={"/api/learning/figures/" + question.imageId}
-                    alt="Рисунок к вопросу"
-                  />
-                  <Button
-                    variant="light"
-                    onClick={() => update({ ...question, imageId: undefined })}
-                  >
-                    Убрать рисунок
-                  </Button>
-                </Stack>
-              )}
+              {[question.imageId, ...(question.extraImages ?? [])]
+                .filter(Boolean)
+                .map((id, i, all) => (
+                  <Stack key={i}>
+                    <Image
+                      fit="contain"
+                      mah={300}
+                      src={"/api/learning/figures/" + id}
+                      alt={"Рисунок " + (i + 1)}
+                    />
+                    <Button
+                      variant="light"
+                      onClick={() => {
+                        const [imageId, ...rest] = all.filter(
+                          (_, n) => n !== i,
+                        );
+                        update({
+                          ...question,
+                          imageId,
+                          extraImages: rest as string[],
+                        });
+                      }}
+                    >
+                      Убрать рисунок
+                    </Button>
+                  </Stack>
+                ))}
               <Textarea
                 label="Текст вопроса"
                 value={question.text}

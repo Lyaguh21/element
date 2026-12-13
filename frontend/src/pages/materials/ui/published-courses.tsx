@@ -200,20 +200,18 @@ export function PublishedCourse() {
                         : "Отметить урок пройденным"}
                     </Button>
                   )}
-                  {current.node.homeworkId && (
+                  {current.node.works?.map((work) => (
                     <Button
-                      loading={homework.isPending}
-                      onClick={() => {
-                        if (
-                          current.node?.type === "lesson" &&
-                          current.node.homeworkId
-                        )
-                          homework.mutate(current.node.homeworkId);
-                      }}
+                      key={work.id}
+                      loading={
+                        homework.isPending && homework.variables === work.id
+                      }
+                      disabled={homework.isPending}
+                      onClick={() => homework.mutate(work.id)}
                     >
-                      Перейти к ДЗ
+                      {work.title}
                     </Button>
-                  )}
+                  ))}
                 </Stack>
               ) : (
                 <Text c="dimmed" size="sm">

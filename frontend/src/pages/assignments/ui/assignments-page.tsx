@@ -264,13 +264,17 @@ function ReviewForm({ id, close }: { id: string; close: () => void }) {
                 <Group justify="space-between">
                   <Text size="sm" fw={500}>
                     <FormulaText value={`${index + 1}. ${question.text}`} />
-                    {question.imageId && (
-                      <Figure
-                        fit="contain"
-                        mah={400}
-                        src={"/api/learning/figures/" + question.imageId}
-                        alt="Рисунок к вопросу"
-                      />
+                    {[question.imageId, ...(question.extraImages ?? [])].map(
+                      (id, i) =>
+                        id && (
+                          <Figure
+                            key={i}
+                            fit="contain"
+                            mah={400}
+                            src={"/api/learning/figures/" + id}
+                            alt={"Рисунок " + (i + 1)}
+                          />
+                        ),
                     )}
                   </Text>
                   <Badge

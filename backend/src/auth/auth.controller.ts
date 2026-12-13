@@ -74,7 +74,7 @@ export class AuthController {
     await this.auth.changePassword(
       account,
       field(body, "password", 1, 128, false),
-      field(body, "newPassword", 12, 128, false),
+      field(body, "newPassword", 6, 128, false),
     );
     response.clearCookie(cookieName, cookieOptions);
   }

@@ -33,9 +33,3 @@
   line-height: 1.15;
   letter-spacing: -0.03em;
 }
-
-@media (max-width: 600px) {
-  .page::before {
-    opacity: 0.65;
-  }
-}

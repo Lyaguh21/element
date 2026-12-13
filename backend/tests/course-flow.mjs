@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { zip } from "./zip-helper.mjs";
 import { LearningController } from "../dist/learning/learning.controller.js";
 import { Database } from "../dist/database.js";
+import { CoursesController } from "../dist/learning/courses.controller.js";
+import { setTimeout as delay } from "node:timers/promises";
 import { CoursesService } from "../dist/learning/courses.service.js";
 import { CourseSharingController } from "../dist/learning/course-sharing.controller.js";
 import { CourseTestsController } from "../dist/learning/course-tests.controller.js";
@@ -86,13 +88,12 @@ try {
       const req = { headers: {} };
       const meta = { title: "Smoke", subject: "Test", direction: "Test" };
       const { id } = await courses.create(cabinetId, meta);
-      await assert.rejects(
-        courses.previewArchive(
-          cabinetId,
-          id,
-          zip([["A/Lesson/file.txt", "x"]]),
-        ),
+      const normalized = await courses.previewArchive(
+        cabinetId,
+        id,
+        zip([["A/Lesson/file.txt", "x"]]),
       );
+      assert.equal(normalized.entries[0].route, "A/Общее/Lesson");
       const path = "Section/Topic/Lesson/notes.txt";
       const imported = await courses.importArchive(
         cabinetId,
@@ -113,13 +114,16 @@ try {
         (await tests.list(req, id)).map((item) => item.id),
         [mock.id],
       );
-      await assert.rejects(
-        courses.createHomework(
-          cabinetId,
-          id,
-          created.updated.version,
-          [0, 0, 0],
-        ),
+      const another = await courses.createHomework(
+        cabinetId,
+        id,
+        created.updated.version,
+        [0, 0, 0],
+      );
+      assert.notEqual(another.homeworkId, test.id);
+      assert.deepEqual(
+        another.updated.outline.sections[0].children[0].children[0].homeworkIds,
+        [test.id, another.homeworkId],
       );
       await assert.rejects(
         tests.update(req, id, test.id, {
@@ -133,11 +137,11 @@ try {
         durationMinutes: 0,
         questions: [{ type: "short_answer", text: "2+2", correct: ["4"] }],
       });
-      const outline = created.updated.outline;
+      const outline = another.updated.outline;
       const section = outline.sections[0];
       const sectionPath =
         section.children[0].children[0].materials[0].sourcePath;
-      section.children[0].children[0].homeworkId = test.id;
+
       section.title = "Renamed";
       outline.sections.push({
         title: "Second",
@@ -146,7 +150,7 @@ try {
       const changed = await courses.update(
         cabinetId,
         id,
-        created.updated.version,
+        another.updated.version,
         meta,
         outline,
       );
@@ -240,20 +244,38 @@ try {
         data: { plan: "PRO", aiLimit: null },
       });
       const importer = new CoursesService(local, {
+        planCourse: async (entries, samples) => {
+          assert.equal(samples.length, 1);
+          return { items: entries };
+        },
         importPages: async (pages) => {
           assert.equal(pages.length, 1);
           return {
             draft: { questions: structuredClone(current) },
-            figures: [[1, 0, 0, 500, 500]],
+            figures: [
+              [
+                [1, 0, 0, 500, 500],
+                [1, 500, 500, 1000, 1000],
+              ],
+            ],
           };
         },
       });
       const source = zip([
         ["Section/Topic/One/ДЗ.docx", docx],
-        ["Section/Topic/Two/ДЗ.json", JSON.stringify({ questions: current })],
+        [
+          "Section/Topic/One/Задания - Практика по углеводородам (1).json",
+          JSON.stringify({ questions: current }),
+        ],
+        [
+          "Section/Topic/Sub/Two/КР.json",
+          JSON.stringify({ questions: current }),
+        ],
+        ["Section/Topic/Sub/Two/Тест.json", "{}"],
+        ["Section/Topic/Sub/Two/Ответы.pdf", "keys"],
       ]);
       const preview = await importer.previewArchive(cabinetId, id, source);
-      assert.equal(preview.homeworkCount, 2);
+      assert.equal(preview.homeworkCount, 4);
       assert.equal(preview.documents.length, 1);
       const version = (await courses.get(cabinetId, id)).version;
       await assert.rejects(
@@ -261,20 +283,37 @@ try {
           cabinetId,
           id,
           version,
-          zip([["Section/Topic/One/ДЗ.json", "{}"]]),
+          source,
+          preview.entries.map((e) => ({ ...e, route: "A/B" })),
         ),
       );
-      const merged = await importer.importArchive(
-        cabinetId,
-        id,
-        version,
-        source,
-      );
-      const [one, two] = merged.outline.sections.at(-1).children[0].children;
-      assert(one.materials[0].hidden);
-      assert((await tests.get(req, id, one.homeworkId)).questions[0].imageId);
+      const controller = new CoursesController(auth, importer);
+      const staged = await controller.preview(req, id, source);
       assert.deepEqual(
-        (await tests.get(req, id, two.homeworkId)).questions,
+        await controller.suggest(req, id, staged.token, true),
+        preview.entries,
+      );
+      await controller.start(req, id, staged.token, version, preview.entries);
+      let status = await controller.status(req, id);
+      for (let i = 0; !status.finished && i < 150; i++) {
+        await delay(100);
+        status = await controller.status(req, id);
+      }
+      assert(status.finished);
+      assert.equal(status.error, undefined);
+      assert.equal(status.done, status.total);
+      const merged = { ...(await importer.get(cabinetId, id)), ...status };
+      const [one, sub] = merged.outline.sections.at(-1).children[0].children;
+      const two = sub.children[0];
+      assert.equal(merged.warnings.length, 1);
+      assert.equal(merged.createdTests, 3);
+      assert.equal(one.homeworkIds.length, 2);
+      assert(two.materials.every((f) => f.hidden));
+      const question = (await tests.get(req, id, one.homeworkIds[0]))
+        .questions[0];
+      assert(question.imageId && question.extraImages.length === 1);
+      assert.deepEqual(
+        (await tests.get(req, id, two.homeworkIds[0])).questions,
         current,
       );
       assert.deepEqual(
@@ -286,7 +325,23 @@ try {
           .children[0].materials.length,
         0,
       );
-      assert((await sharing.homework(req, id, one.homeworkId)).id);
+      const lessonView = (await sharing.detail(req, id)).outline.sections.at(-1)
+        .children[0].children[0];
+      assert.equal(lessonView.works.length, 2);
+      const first = await sharing.homework(req, id, one.homeworkIds[0]);
+      const second = await sharing.homework(req, id, one.homeworkIds[1]);
+      assert.notEqual(first.id, second.id);
+      const retried = await importer.createHomework(
+        cabinetId,
+        id,
+        merged.version,
+        [merged.outline.sections.length - 1, 0, 0],
+        one.materials[0].path,
+      );
+      assert.equal(
+        (await tests.get(req, id, retried.homeworkId)).questions.length,
+        1,
+      );
       throw rollback;
     },
     { timeout: 30000 },

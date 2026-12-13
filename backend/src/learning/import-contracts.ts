@@ -22,7 +22,12 @@ export type DraftQuestion = (
   | { type: "numeric"; text: string; target: number; tolerance: number }
   | { type: "long_answer"; text: string; reference: string; rubric: string }
   | { type: "file_answer"; text: string; reference: string; rubric: string }
-) & { imageId?: string; maxScore?: number; scoring?: ScoringRule };
+) & {
+  imageId?: string;
+  extraImages?: string[];
+  maxScore?: number;
+  scoring?: ScoringRule;
+};
 export type TestDraft = { questions: DraftQuestion[] };
 
 export type CourseMaterial =
@@ -40,6 +45,8 @@ export type CourseNode =
       type: "lesson";
       lessonId?: string;
       homeworkId?: string;
+      homeworkIds?: string[];
+
       title: string;
       materials: CourseMaterial[];
     };
@@ -133,7 +140,23 @@ export function validateTestDraft(input: unknown): Validation<TestDraft> {
       report("imageId", "Неверный идентификатор рисунка");
       return;
     }
-    const weight: Pick<DraftQuestion, "maxScore" | "scoring" | "imageId"> = {
+    const extra = question.extraImages;
+    if (
+      extra !== undefined &&
+      (!Array.isArray(extra) ||
+        extra.length > 9 ||
+        extra.some(
+          (id) => typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id),
+        ))
+    ) {
+      report("extraImages", "Проверьте рисунки");
+      return;
+    }
+    const weight: Pick<
+      DraftQuestion,
+      "maxScore" | "scoring" | "imageId" | "extraImages"
+    > = {
+      ...(Array.isArray(extra) ? { extraImages: extra } : {}),
       ...(typeof imageId === "string" ? { imageId } : {}),
       ...(typeof maxScore === "number" ? { maxScore } : {}),
       ...(scoring === "exact" ||
@@ -322,6 +345,16 @@ export function validateCourseBundle(
         ) {
           issues.push({ path, message: "Некорректная ссылка на ДЗ" });
         }
+        if (
+          node.homeworkIds !== undefined &&
+          (!Array.isArray(node.homeworkIds) ||
+            node.homeworkIds.some(
+              (id) =>
+                typeof id !== "string" ||
+                !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id),
+            ))
+        )
+          issues.push({ path, message: "Некорректные ссылки на работы" });
         node.materials.forEach((item: unknown, materialIndex: number) => {
           const location = `${path}.materials[${materialIndex}]`;
           if (!record(item) || !text(item.title, 160))
@@ -370,4 +403,11 @@ export function validateCourseBundle(
     else archivePath(entry.path, `${path}.path`);
   });
   return issues.length ? { issues } : { value: input as CourseBundle, issues };
+}
+
+export function workIds(node: Extract<CourseNode, { type: "lesson" }>) {
+  return [
+    ...(node.homeworkId ? [node.homeworkId] : []),
+    ...(node.homeworkIds ?? []),
+  ];
 }

@@ -53,7 +53,10 @@ function getLesson(nodes: CourseNode[], title: string) {
   return lesson;
 }
 
-function inferManifest(files: Map<string, Buffer>): CourseBundle {
+export function inferManifest(
+  files: Map<string, Buffer>,
+  routes?: Map<string, string[]>,
+): CourseBundle {
   const manifest: CourseBundle = {
     schemaVersion: 1,
     title: "Импорт курса",
@@ -62,7 +65,9 @@ function inferManifest(files: Map<string, Buffer>): CourseBundle {
     unclassified: [],
   };
   for (const [path, content] of files) {
-    const parts = path.split("/");
+    const parts = routes?.has(path)
+      ? [...routes.get(path)!, path.split("/").at(-1)!]
+      : path.split("/");
     if (parts.length < 3 || parts.length > 7) {
       manifest.unclassified.push({
         path,
@@ -188,8 +193,12 @@ export async function readZipFiles(buffer: Buffer, course = false) {
   }
 }
 
-export async function readCourseArchive(buffer: Buffer) {
+export async function readCourseArchive(buffer: Buffer, normalize = false) {
   const files = await readZipFiles(buffer, true);
+  if (normalize)
+    for (const key of files.keys())
+      if (/(^|\/)(__MACOSX\/|\.DS_Store$|\._|~\$|Thumbs\.db$)/i.test(key))
+        files.delete(key);
   const manifestFile = files.get("course.json");
   let candidate: unknown;
   if (manifestFile) {
@@ -201,7 +210,8 @@ export async function readCourseArchive(buffer: Buffer) {
       );
     }
     files.delete("course.json");
-  } else candidate = inferManifest(files);
+  } else if (normalize) return { files, manifest: undefined };
+  else candidate = inferManifest(files);
   const result = validateCourseBundle(candidate, new Set(files.keys()));
   if (!result.value)
     throw new CourseArchiveError(result.issues[0].message, result.issues);

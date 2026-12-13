@@ -71,7 +71,10 @@ function TreeRow({
   const drop = useDroppable({
     id: key(path),
     data: row,
-    disabled: depth !== path.length && depth !== path.length + 1,
+    disabled:
+      depth !== path.length &&
+      depth !== path.length + 1 &&
+      !(depth === 4 && path.length === 2 && "children" in item),
   });
   const folder = "children" in item;
   return (
@@ -193,7 +196,12 @@ export function StructureEditor({
             item.children.some((child) => matchesNode(child, query))));
       if (show) rows.push({ item, path, parent, index, size: items.length });
       if ("children" in item) {
-        if (dialog && dialog.row.path.length === path.length + 1)
+        if (
+          dialog &&
+          ("children" in dialog.row.item
+            ? dialog.row.path.length === path.length + 1
+            : [2, 3].includes(path.length))
+        )
           targets.push({ label, value: key(path) });
         walk(
           item.children,
@@ -218,13 +226,21 @@ export function StructureEditor({
     const list = children(copy, parent);
     const item = list[row.index];
     let next = row.path;
+    const destinationList = target ? children(copy, target) : undefined;
     if (mode === "rename") item.title = value.trim();
     else {
       list.splice(row.index, 1);
       if (mode === "remove") next = parent;
       else {
         const destination = target ?? parent;
-        const items = children(copy, destination);
+        const items = destinationList ?? children(copy, destination);
+        if (
+          target &&
+          target.length > parent.length &&
+          target.slice(0, parent.length).every((v, i) => v === parent[i]) &&
+          target[parent.length] > row.index
+        )
+          destination[parent.length]--;
         const index =
           position ??
           (mode === "move"
@@ -249,7 +265,13 @@ export function StructureEditor({
           setDrag(undefined);
           if (!drag || !over || over.id === key(drag.path)) return;
           const target = over.data.current as Row;
-          if (target.path.length === drag.path.length)
+          if (
+            !("children" in drag.item) &&
+            "children" in target.item &&
+            [2, 3].includes(target.path.length)
+          )
+            change(drag, "move", target.path);
+          else if (target.path.length === drag.path.length)
             change(drag, "move", target.path.slice(0, -1), target.index);
           else if (
             target.path.length + 1 === drag.path.length &&

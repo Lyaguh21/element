@@ -5,16 +5,20 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from "@nestjs/common";
-import { storeFile, putObject } from "./bucket.js";
+import { storeFile, putObject, readObject, renderDocument } from "./bucket.js";
 import { randomUUID } from "node:crypto";
 import { Database } from "../database.js";
 import type { Prisma } from "../generated/prisma/client.js";
-import { readCourseArchive, CourseArchiveError } from "./course-archive.js";
+import { CourseArchiveError } from "./course-archive.js";
 import { HttpException } from "@nestjs/common";
 import { OpenRouter } from "./openrouter.js";
 import { documentTest } from "./document-test.js";
-import type { CourseNode, DraftQuestion } from "./import-contracts.js";
-import { validateCourseBundle, validateTestDraft } from "./import-contracts.js";
+import type { DraftQuestion } from "./import-contracts.js";
+import {
+  workIds,
+  validateCourseBundle,
+  validateTestDraft,
+} from "./import-contracts.js";
 import type { CourseBundle } from "./import-contracts.js";
 
 const fields = {
@@ -32,58 +36,17 @@ type Metadata = Pick<CourseBundle, "title" | "subject"> & { direction: string };
 
 const emptyOutline = { sections: [], unclassified: [] };
 
-function homeworkSources(manifest: CourseBundle, files: Map<string, Buffer>) {
-  const assignments: {
-    lesson: Extract<CourseNode, { type: "lesson" }>;
-    sources: { path: string; ext: string; questions?: DraftQuestion[] }[];
-  }[] = [];
-  for (const section of manifest.sections)
-    for (const folder of section.children) {
-      if (folder.type !== "folder") continue;
-      for (const lesson of folder.children) {
-        if (lesson.type !== "lesson") continue;
-        const sources = [];
-        for (const material of lesson.materials) {
-          if (material.type !== "file") continue;
-          const filename = material.path.split("/").at(-1)!;
-          const match =
-            /^(?:дз|домашнее[ _-]+задание|homework)(?:[ _№-]+.*)?\.(docx?|pdf|json)$/iu.exec(
-              filename,
-            );
-          if (!match) continue;
-          material.hidden = true;
-          const ext = match[1].toLowerCase();
-          const path = material.path;
-          const data = files.get(path)!;
-          if (ext === "json") {
-            let input: unknown;
-            try {
-              input = JSON.parse(data.toString("utf8").replace(/^\uFEFF/, ""));
-            } catch {
-              throw new BadRequestException(
-                path + " — проверьте синтаксис JSON",
-              );
-            }
-            const result = validateTestDraft(input);
-            if (!result.value)
-              throw new BadRequestException(
-                path + " — " + result.issues[0].message,
-              );
-            sources.push({ path, ext, questions: result.value.questions });
-          } else {
-            if (data.length > 20_971_520)
-              throw new BadRequestException(
-                path + " — документ должен быть до 20 МБ",
-              );
-            sources.push({ path, ext });
-          }
-        }
-        if (sources.length) assignments.push({ lesson, sources });
-      }
-    }
-  return assignments;
-}
-
+import {
+  planArchive,
+  classify,
+  isPresentation,
+  answerFor,
+  lessons,
+  checkStructure,
+  type Entry,
+} from "./archive-plan.js";
+import { metered } from "./ai-limit.js";
+import { ForbiddenException } from "@nestjs/common";
 @Injectable()
 export class CoursesService {
   constructor(
@@ -136,6 +99,7 @@ export class CoursesService {
     id: string,
     version: number,
     path: unknown,
+    source?: unknown,
   ) {
     if (
       !Array.isArray(path) ||
@@ -158,9 +122,77 @@ export class CoursesService {
     const lesson = nodes[path.at(-1)];
     if (lesson?.type !== "lesson")
       throw new NotFoundException("Урок не найден");
-    if (lesson.homeworkId) throw new ConflictException("У урока уже есть ДЗ");
+
     const homeworkId = randomUUID();
-    lesson.homeworkId = homeworkId;
+    let questions: DraftQuestion[] = [];
+    let title = ("ДЗ · " + lesson.title).slice(0, 160);
+    if (source !== undefined) {
+      const material = lesson.materials.find(
+        (m) => m.type === "file" && m.path === source,
+      );
+      if (
+        !material ||
+        material.type !== "file" ||
+        !/\.(docx?|pdf)$/i.test(material.path)
+      )
+        throw new BadRequestException("Выберите Word или PDF из урока");
+      if (classify(material.path) === "Ответы")
+        throw new BadRequestException(
+          "Выберите файл с заданиями. Ключ будет подключён автоматически.",
+        );
+      const asset = await this.download(cabinetId, id, material.path);
+      const buffer = asset.objectKey
+        ? await readObject(asset.objectKey)
+        : Buffer.from(asset.contents!);
+      const paths = lesson.materials
+        .map((m) => (m.type === "file" ? m.path : m.sourcePath))
+        .filter((p): p is string => !!p);
+      const works = paths.filter(
+        (p) =>
+          p === material.path || !["Ответы", "Материал"].includes(classify(p)),
+      );
+      const key = answerFor(
+        material.path,
+        paths.filter((p) => classify(p) === "Ответы" && p !== material.path),
+        works,
+      );
+      for (const file of lesson.materials) {
+        if ((file.type === "file" ? file.path : file.sourcePath) === key && key)
+          file.hidden = true;
+      }
+      const answer = key ? await this.download(cabinetId, id, key) : undefined;
+      questions = (
+        await documentTest(
+          this.db,
+          this.openRouter,
+          cabinetId,
+          buffer,
+          material.path.split(".").at(-1)!.toLowerCase(),
+          answer && key
+            ? {
+                path: key,
+                body: answer.objectKey
+                  ? await readObject(answer.objectKey)
+                  : Buffer.from(answer.contents!),
+              }
+            : undefined,
+        )
+      ).questions;
+      title = material.title.replace(/\.[^.]+$/, "").slice(0, 160) || title;
+      material.hidden = true;
+      await putObject(
+        "courses/" +
+          id +
+          "/drafts/" +
+          homeworkId +
+          "/" +
+          randomUUID() +
+          ".json",
+        Buffer.from(JSON.stringify({ title, questions, durationMinutes: 0 })),
+      );
+    }
+    lesson.homeworkIds = [...workIds(lesson), homeworkId];
+    delete lesson.homeworkId;
     await putObject(
       "courses/" + id + "/versions/" + randomUUID() + ".json",
       Buffer.from(JSON.stringify({ ...course, outline })),
@@ -177,9 +209,9 @@ export class CoursesService {
           id: homeworkId,
           courseId: id,
           isHomework: true,
-          questions: [],
+          questions,
           durationMinutes: 0,
-          title: ("ДЗ · " + lesson.title).slice(0, 160),
+          title,
         },
       });
       return { updated, homeworkId };
@@ -222,8 +254,10 @@ export class CoursesService {
         message: "Проверьте структуру курса",
         issues: validated.issues,
       });
+    checkStructure(validated.value.sections);
     const homeworkIds = new Set<string>();
     const oldText = new Map<string, number>();
+    const existingFiles = new Set<string>();
     function visit(
       nodes: CourseBundle["sections"][number]["children"],
       original: boolean,
@@ -233,14 +267,22 @@ export class CoursesService {
           visit(node.children, original);
           continue;
         }
-        if (node.homeworkId) {
-          if (original) homeworkIds.add(node.homeworkId);
-          else if (!homeworkIds.delete(node.homeworkId))
+        for (const testId of workIds(node)) {
+          if (original) homeworkIds.add(testId);
+          else if (!homeworkIds.delete(testId))
             throw new BadRequestException("Создайте отдельное ДЗ для урока");
         }
         if (!original && !node.lessonId) node.lessonId = randomUUID();
         for (const material of node.materials) {
-          if (material.type !== "text") continue;
+          if (material.type === "file") {
+            if (original) existingFiles.add(material.path);
+            else if (
+              !existingFiles.has(material.path) &&
+              classify(material.path) === "Ответы"
+            )
+              material.hidden = true;
+            continue;
+          }
           const key = JSON.stringify([
             material.title,
             material.markdown,
@@ -276,110 +318,208 @@ export class CoursesService {
 
   async previewArchive(cabinetId: string, id: string, data: unknown) {
     await this.get(cabinetId, id);
-    const { manifest, files } = await this.readArchive(data);
-    const assignments = homeworkSources(manifest, files);
+    const { entries, assignments } = await this.readArchive(data);
     return {
+      entries,
       homeworkCount: assignments.length,
-      documents: assignments.flatMap((a) =>
-        a.sources.filter((s) => s.ext !== "json").map((s) => s.path),
-      ),
-      outline: {
-        sections: manifest.sections,
-        unclassified: manifest.unclassified,
-      },
-      fileCount: files.size,
+      documents: assignments.filter((a) => a.ext !== "json").map((a) => a.path),
     };
   }
-
+  async suggest(cabinetId: string, entries: Entry[], archive?: Buffer) {
+    const cabinet = await this.db.cabinet.findUniqueOrThrow({
+      where: { id: cabinetId },
+    });
+    if (cabinet.plan !== "PRO")
+      throw new ForbiddenException("Для анализа нужен Pro");
+    const result: Entry[] = [];
+    const files = archive ? (await this.readArchive(archive)).files : undefined;
+    const size = files ? 6 : 35;
+    for (let i = 0; i < entries.length; i += size) {
+      const batch = entries.slice(i, i + size);
+      const samples: { index: number; page: string }[] = [];
+      if (files)
+        for (const [index, entry] of batch.entries()) {
+          if (
+            !/\.(docx?|pdf|pptx?)$/i.test(entry.path) ||
+            entry.kind === "Ответы"
+          )
+            continue;
+          try {
+            const [page] = await renderDocument(
+              files.get(entry.path)!,
+              entry.path.split(".").at(-1)!.toLowerCase(),
+            );
+            if (page && page.length < 3000000) samples.push({ index, page });
+          } catch {
+            /* A document without a preview can still be classified by path. */
+          }
+        }
+      const { items } = await metered(this.db, cabinetId, "COURSE_PLAN", () =>
+        this.openRouter.planCourse(batch, samples),
+      );
+      result.push(...items);
+    }
+    const suggested = result.map((row, i) => {
+      const source = entries[i];
+      const validRoute =
+        typeof row.route === "string" &&
+        [3, 4].includes(row.route.split("/").length) &&
+        row.route.split("/").every((s) => s.trim() && s.length <= 160);
+      return {
+        ...source,
+        route: validRoute ? row.route : source.route,
+        kind:
+          source.kind === "Ответы" ||
+          isPresentation(source.path) ||
+          (!/\.(docx?|pdf|json)$/i.test(source.path) && row.kind !== "Ответы")
+            ? source.kind
+            : row.kind,
+      };
+    });
+    for (const entry of suggested) {
+      if (entry.kind !== "Ответы") continue;
+      const original = entries.find((e) => e.path === entry.path)!;
+      const related = suggested.filter(
+        (other, i) =>
+          entries[i].route === original.route &&
+          !["Материал", "Ответы"].includes(other.kind),
+      );
+      if (
+        related.length &&
+        related.every((item) => item.route === related[0].route)
+      )
+        entry.route = related[0].route;
+    }
+    return suggested;
+  }
   async importArchive(
     cabinetId: string,
     id: string,
     version: number,
     data: unknown,
+    patch?: unknown,
+    progress?: (done: number, total: number) => void,
   ) {
     const course = await this.get(cabinetId, id);
     if (course.version !== version) this.staleVersion();
-    const { manifest, files } = await this.readArchive(data);
+    const { manifest, files, assignments } = await this.readArchive(
+      data,
+      patch,
+    );
     const outline = course.outline as Outline;
     const tests: Prisma.CourseTestCreateManyInput[] = [];
-    for (const { lesson, sources } of homeworkSources(manifest, files)) {
-      const questions: DraftQuestion[] = [];
-      for (const { path, ext, questions: parsed } of sources) {
-        try {
-          const data = files.get(path)!;
-          if (parsed) questions.push(...parsed);
-          else {
-            const test = await documentTest(
+    const warnings: string[] = [];
+    const total = assignments.length + files.size + 1;
+    let done = 0;
+    progress?.(done, total);
+    let blocked = "";
+    for (const { lesson, path, ext, kind, keys } of assignments) {
+      try {
+        const body = files.get(path)!;
+        let questions: DraftQuestion[];
+        if (ext === "json") {
+          let input;
+          try {
+            input = JSON.parse(body.toString("utf8").replace(/^\uFEFF/, ""));
+          } catch {
+            throw new BadRequestException("Проверьте синтаксис JSON");
+          }
+          const result = validateTestDraft(input);
+          if (!result.value)
+            throw new BadRequestException(result.issues[0].message);
+          questions = result.value.questions;
+        } else {
+          if (blocked) {
+            warnings.push(path + " — " + blocked);
+            continue;
+          }
+          const key = answerFor(
+            path,
+            keys,
+            assignments
+              .filter((a) => a.lesson === lesson && a.ext !== "json")
+              .map((a) => a.path),
+          );
+          questions = (
+            await documentTest(
               this.db,
               this.openRouter,
               cabinetId,
-              data,
+              body,
               ext,
-            );
-            questions.push(...test.questions);
-          }
-          if (questions.length > 100)
-            throw new BadRequestException(
-              "В одном ДЗ может быть до 100 вопросов",
-            );
-        } catch (error) {
-          if (error instanceof HttpException)
-            throw new HttpException(
-              path + " — " + error.message,
-              error.getStatus(),
-            );
-          throw error;
+              key ? { path: key, body: files.get(key)! } : undefined,
+            )
+          ).questions;
         }
+        const homeworkId = randomUUID();
+        const filename = path
+          .split("/")
+          .at(-1)!
+          .replace(/\.[^.]+$/, "");
+        const title = (
+          filename.toLowerCase() === kind.toLowerCase()
+            ? kind + " · " + lesson.title
+            : kind + " · " + filename
+        ).slice(0, 160);
+        const test = {
+          id: homeworkId,
+          courseId: id,
+          title,
+          questions,
+          durationMinutes: 0,
+          availableUntil: null,
+          isHomework: true,
+        };
+        await putObject(
+          "courses/" +
+            id +
+            "/drafts/" +
+            homeworkId +
+            "/" +
+            randomUUID() +
+            ".json",
+          Buffer.from(JSON.stringify(test)),
+        );
+        (lesson.homeworkIds ??= []).push(homeworkId);
+        tests.push(test);
+      } catch (e) {
+        const reason =
+          e instanceof HttpException
+            ? e.message
+            : "Не удалось обработать работу";
+        if (
+          e instanceof HttpException &&
+          ([403, 429].includes(e.getStatus()) ||
+            /OpenRouter.*(403|401|402|не настроен)/.test(reason))
+        )
+          blocked = reason;
+        warnings.push(path + " — " + reason);
+      } finally {
+        progress?.(++done, total);
       }
-      const homeworkId = randomUUID();
-      lesson.homeworkId = homeworkId;
-      const test = {
-        id: homeworkId,
-        courseId: id,
-        title: ("ДЗ · " + lesson.title).slice(0, 160),
-        questions,
-        durationMinutes: 0,
-        availableUntil: null,
-        isHomework: true,
-      };
-      await putObject(
-        "courses/" +
-          id +
-          "/drafts/" +
-          homeworkId +
-          "/" +
-          randomUUID() +
-          ".json",
-        Buffer.from(JSON.stringify(test)),
-      );
-      tests.push(test);
     }
     const prefix = randomUUID() + "/";
-    for (const section of manifest.sections) {
-      for (const folder of section.children) {
-        if (folder.type !== "folder") continue;
-        for (const lesson of folder.children) {
-          if (lesson.type !== "lesson") continue;
-          lesson.lessonId = randomUUID();
-          for (const file of lesson.materials) {
-            if (file.type === "file") file.path = prefix + file.path;
-            else if (file.sourcePath)
-              file.sourcePath = prefix + file.sourcePath;
-          }
+    for (const section of manifest.sections)
+      for (const lesson of lessons(section.children)) {
+        lesson.lessonId = randomUUID();
+        for (const file of lesson.materials) {
+          if (file.type === "file") file.path = prefix + file.path;
+          else if (file.sourcePath) file.sourcePath = prefix + file.sourcePath;
         }
       }
-    }
     const merged = {
       sections: [...outline.sections, ...manifest.sections],
       unclassified: [...outline.unclassified, ...manifest.unclassified],
     };
     const rows: Prisma.CourseAssetCreateManyInput[] = [];
-    for (const [path, contents] of files)
+    for (const [path, contents] of files) {
       rows.push({
         courseId: id,
         path: prefix + path,
         objectKey: await storeFile(id, contents),
       });
+      progress?.(++done, total);
+    }
     await putObject(
       "courses/" + id + "/versions/" + randomUUID() + ".json",
       Buffer.from(
@@ -425,7 +565,7 @@ export class CoursesService {
       await tx.courseAsset.createMany({
         data: rows,
       });
-      return updated[0];
+      return { ...updated[0], warnings, createdTests: tests.length };
     });
   }
 
@@ -469,69 +609,14 @@ export class CoursesService {
     );
   }
 
-  private async readArchive(data: unknown) {
-    if (!Buffer.isBuffer(data))
-      throw new BadRequestException(
-        "Загрузите ZIP с Content-Type: application/zip",
-      );
+  private async readArchive(data: unknown, patch?: unknown) {
+    if (!Buffer.isBuffer(data)) throw new BadRequestException("Выберите ZIP");
     try {
-      const result = await readCourseArchive(data);
-      if (
-        result.manifest.sections.some((section) =>
-          section.children.some(
-            (folder) =>
-              folder.type === "folder" &&
-              folder.children.some(
-                (lesson) =>
-                  lesson.type === "lesson" &&
-                  lesson.materials.some(
-                    (file) => file.type === "text" && !file.sourcePath,
-                  ),
-              ),
-          ),
-        )
-      ) {
-        throw new CourseArchiveError("Материалы уроков должны быть файлами");
-      }
-      if (
-        result.manifest.sections.some((section) =>
-          section.children.some(
-            (folder) =>
-              folder.type === "folder" &&
-              folder.children.some(
-                (lesson) => lesson.type === "lesson" && lesson.homeworkId,
-              ),
-          ),
-        )
-      )
-        throw new CourseArchiveError(
-          "Вместо homeworkId положите файл ДЗ.docx в папку урока",
-        );
-      if (
-        result.manifest.unclassified.length ||
-        [...result.files.keys()].some(
-          (path) => path.length > 463 || path.split("/").length !== 4,
-        ) ||
-        result.manifest.sections.some((section) =>
-          section.children.some(
-            (node) =>
-              node.type !== "folder" ||
-              node.children.some((child) => child.type !== "lesson"),
-          ),
-        )
-      ) {
-        throw new CourseArchiveError(
-          "Структура ZIP должна быть такой: раздел → подраздел → урок → файлы",
-        );
-      }
-      return result;
-    } catch (error) {
-      if (error instanceof CourseArchiveError)
-        throw new UnprocessableEntityException({
-          message: error.message,
-          issues: error.issues,
-        });
-      throw error;
+      return await planArchive(data, patch);
+    } catch (e) {
+      if (e instanceof CourseArchiveError)
+        throw new UnprocessableEntityException(e.message);
+      throw e;
     }
   }
 }

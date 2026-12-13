@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg">
   <!-- Tabler Icons, positioned as in the landing page hero. -->
-  <g fill="none" stroke="#82917b" stroke-opacity=".31" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+  <g fill="none" color="#82917b" stroke="currentColor" opacity="0.31" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
     <svg x="13%" y="15%" width="1" height="1" overflow="visible"><g transform="rotate(-16) translate(-36 -36) scale(3)"><path d="M7 21l4 -12m2 0l1.48 4.439m.949 2.847l1.571 4.714"></path><path d="M10 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"></path><path d="M4 12c1.526 2.955 4.588 5 8 5c3.41 0 6.473 -2.048 8 -5"></path><path d="M12 5v-2"></path></g></svg>
     <svg x="35%" y="10%" width="1" height="1" overflow="visible"><g transform="rotate(12) translate(-24 -24) scale(2)"><path d="M9 6.371c0 4.418 -2.239 6.629 -5 6.629"></path><path d="M4 6.371h7"></path><path d="M5 9c0 2.144 2.252 3.908 6 4"></path><path d="M12 20l4 -9l4 9"></path><path d="M19.1 18h-6.2"></path><path d="M6.694 3l.793 .582"></path></g></svg>
     <svg x="59%" y="15%" width="1" height="1" overflow="visible"><g transform="rotate(-12) translate(-33 -33) scale(2.75)"><path d="M6 21l6 -5l6 5"></path><path d="M12 13v8"></path><path d="M3.294 13.678l.166 .281c.52 .88 1.624 1.265 2.605 .91l14.242 -5.165a1.023 1.023 0 0 0 .565 -1.456l-2.62 -4.705a1.087 1.087 0 0 0 -1.447 -.42l-.056 .032l-12.694 7.618c-1.02 .613 -1.357 1.897 -.76 2.905l-.001 0"></path><path d="M14 5l3 5.5"></path></g></svg>
