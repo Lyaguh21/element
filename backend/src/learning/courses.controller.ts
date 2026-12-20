@@ -106,6 +106,7 @@ export class CoursesController {
     @Body("version") version: number,
     @Body("path") path: unknown,
     @Body("source") source: unknown,
+    @Body("answerSource") answerSource?: unknown,
   ) {
     return this.courses.createHomework(
       await this.tutor(request),
@@ -113,6 +114,7 @@ export class CoursesController {
       positiveVersion(version),
       path,
       source,
+      answerSource,
     );
   }
 

@@ -157,11 +157,12 @@ export function PublishedCourse() {
               {current.node?.type === "lesson" ? (
                 <Stack gap={16}>
                   <Title order={2}>{current.node.title}</Title>
-                  {!current.node.materials.length && (
-                    <Text size="sm" c="dimmed">
-                      В уроке пока нет материалов.
-                    </Text>
-                  )}
+                  {!current.node.materials.length &&
+                    !current.node.works?.length && (
+                      <Text size="sm" c="dimmed">
+                        В уроке пока нет материалов.
+                      </Text>
+                    )}
                   {current.node.materials.map((material, index) => (
                     <Paper p={16} className={styles.secondary} key={index}>
                       {material.type === "file" ? (
@@ -199,6 +200,9 @@ export function PublishedCourse() {
                         ? "Урок пройден"
                         : "Отметить урок пройденным"}
                     </Button>
+                  )}
+                  {!!current.node.works?.length && (
+                    <Title order={3}>Задания урока</Title>
                   )}
                   {current.node.works?.map((work) => (
                     <Button

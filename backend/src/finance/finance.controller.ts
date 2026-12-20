@@ -119,7 +119,10 @@ export class FinanceController {
     const account = await this.auth.authenticate(sessionToken(request));
     if (!body || typeof body !== "object")
       throw new BadRequestException("Проверьте данные перевода");
-    const { studentId, amount, from, to } = body as Record<string, unknown>;
+    const { studentId, amount, from, to, allocations, paidAt } = body as Record<
+      string,
+      unknown
+    >;
     if (
       typeof amount !== "number" ||
       !Number.isInteger(amount) ||
@@ -128,12 +131,39 @@ export class FinanceController {
     ) {
       throw new BadRequestException("Укажите корректную сумму перевода");
     }
+    const date = paidAt === undefined ? new Date() : timestamp(paidAt);
+    if (date.getTime() > Date.now())
+      throw new BadRequestException("Дата перевода не может быть в будущем");
+    const selected = new Map<string, number>();
+    if (allocations !== undefined) {
+      if (!Array.isArray(allocations) || !allocations.length)
+        throw new BadRequestException("Выберите занятия");
+      let total = 0;
+      for (const entry of allocations) {
+        if (
+          !entry ||
+          typeof entry.id !== "string" ||
+          selected.has(entry.id) ||
+          !Number.isSafeInteger(entry.amount) ||
+          entry.amount <= 0
+        )
+          throw new BadRequestException("Проверьте распределение перевода");
+        selected.set(entry.id, entry.amount);
+        total += entry.amount;
+      }
+      if (total !== amount)
+        throw new BadRequestException(
+          "Сумма по занятиям не совпадает с переводом",
+        );
+    }
     return this.finance.allocateTransfer(
       account,
       uuid(studentId),
       amount,
       timestamp(from),
       timestamp(to),
+      date,
+      allocations === undefined ? undefined : selected,
     );
   }
 

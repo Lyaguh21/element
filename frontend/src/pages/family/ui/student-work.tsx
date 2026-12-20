@@ -7,6 +7,8 @@ import {
   Checkbox,
   Divider,
   Group,
+  Modal,
+  UnstyledButton,
   Paper,
   Radio,
   Select,
@@ -21,6 +23,8 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import {
   familyWorks,
+  structured,
+  StructuredAnswer,
   formatWorkDate,
   questionKinds,
   saveWork,
@@ -32,7 +36,7 @@ import { sessionQuery } from "@/entities/session";
 import type { Answer, Question, WorkDetails } from "@/entities/work";
 import { AssetIcon } from "@/shared/ui/asset-icon";
 import { FormulaText } from "@/shared/ui/formula-text";
-import { WorkAttachments } from "@/features/work-attachments";
+import { WorkAttachments, attachmentQuery } from "@/features/work-attachments";
 import styles from "./family.module.css";
 
 export function StudentWork() {
@@ -78,16 +82,14 @@ function OrderedAnswer({
   disabled: boolean;
 }) {
   const options = item.options ?? [];
-  const rows =
-    item.type === "matching"
-      ? (item.left ?? [])
-      : options.map((_, index) => `Позиция ${index + 1}`);
+  const rows = options.map((_, index) => `Позиция ${index + 1}`);
   return (
     <Stack gap={8}>
       {rows.map((label, index) => (
         <Select
           key={index}
           label={label}
+          placeholder="Выберите элемент"
           clearable
           disabled={disabled}
           value={value[index] >= 0 ? String(value[index]) : null}
@@ -127,6 +129,26 @@ function Attempt({ initial }: { initial: WorkDetails }) {
   const [awaiting, setAwaiting] = useState(false);
   const [expiryError, setExpiryError] = useState(false);
   const [filesBusy, setFilesBusy] = useState(false);
+  const [preview, setPreview] = useState<string>();
+  const [confirmSubmit, setConfirmSubmit] = useState(false);
+  const hasFiles = work.questions.some((q) => q.type === "file_answer");
+  const attachments = useQuery({
+    ...attachmentQuery(work.id),
+    enabled: hasFiles && !work.submittedAt,
+  });
+  const unanswered = work.questions.flatMap((q, index) => {
+    const value = answers[index];
+    if (q.type === "file_answer")
+      return attachments.data?.some((file) => file.position === index)
+        ? []
+        : [index];
+    if (Array.isArray(value))
+      return value.length &&
+        value.every((v) => (typeof v === "number" ? v >= 0 : !!v.trim()))
+        ? []
+        : [index];
+    return value?.trim() ? [] : [index];
+  });
   const dirty = JSON.stringify(answers) !== JSON.stringify(work.answers);
   const complete = (result: WorkDetails) => {
     setWork(result);
@@ -208,6 +230,11 @@ function Attempt({ initial }: { initial: WorkDetails }) {
     record.mutate,
   ]);
 
+  function submit() {
+    setConfirmSubmit(false);
+    record.mutate({ submit: true, snapshot: work, values: answers });
+  }
+
   const item = work.questions[selected];
   const hasMistakes =
     work.purpose !== "CORRECTION" &&
@@ -278,7 +305,21 @@ function Attempt({ initial }: { initial: WorkDetails }) {
                           ),
                       )}
                     </Text>
-                    {question.type === "file_answer" ? (
+                    {structured(question) ? (
+                      <>
+                        <Text size="sm">Ваш ответ</Text>
+                        <StructuredAnswer item={question} value={answer} />
+                        {question.correct && (
+                          <>
+                            <Text size="sm">Правильный ответ</Text>
+                            <StructuredAnswer
+                              item={question}
+                              value={question.correct}
+                            />
+                          </>
+                        )}
+                      </>
+                    ) : question.type === "file_answer" ? (
                       <WorkAttachments deliveryId={work.id} position={index} />
                     ) : (
                       <Text size="sm">
@@ -292,7 +333,7 @@ function Attempt({ initial }: { initial: WorkDetails }) {
                         />
                       </Text>
                     )}
-                    {key && (
+                    {!structured(question) && key && (
                       <Text size="sm" c="dimmed">
                         <FormulaText value={"Правильный ответ: " + key} />
                       </Text>
@@ -360,12 +401,70 @@ function Attempt({ initial }: { initial: WorkDetails }) {
                     {questionKinds[item.type]}
                   </Badge>
                 </Group>
-                <Text fw={500}>
-                  <FormulaText value={item.text} />
-                </Text>
-                {item.type === "short_answer" || item.type === "numeric" ? (
+                {item.type !== "fill_blank" && (
+                  <Text fw={500}>
+                    <FormulaText value={item.text} />
+                  </Text>
+                )}
+                {[item.imageId, ...(item.extraImages ?? [])].map(
+                  (id, i) =>
+                    id && (
+                      <UnstyledButton
+                        key={id}
+                        aria-label={"Увеличить рисунок " + (i + 1)}
+                        onClick={() => setPreview(id)}
+                        style={{ cursor: "zoom-in" }}
+                      >
+                        <Figure
+                          src={"/api/learning/figures/" + id}
+                          alt={
+                            "Рисунок " +
+                            (i + 1) +
+                            " к вопросу " +
+                            (selected + 1)
+                          }
+                          fit="contain"
+                          mah={480}
+                          w="auto"
+                          maw="100%"
+                          mx="auto"
+                        />
+                      </UnstyledButton>
+                    ),
+                )}
+                <Modal
+                  opened={!!preview}
+                  onClose={() => setPreview(undefined)}
+                  centered
+                  size="94vw"
+                  title="Рисунок к заданию"
+                >
+                  {preview && (
+                    <Figure
+                      src={"/api/learning/figures/" + preview}
+                      alt="Рисунок к заданию"
+                      fit="contain"
+                      w="100%"
+                    />
+                  )}
+                </Modal>
+                {structured(item) ? (
+                  <StructuredAnswer
+                    key={selected}
+                    item={item}
+                    value={answers[selected]}
+                    update={answer}
+                    disabled={end}
+                  />
+                ) : item.type === "short_answer" || item.type === "numeric" ? (
                   <TextInput
                     label="Ответ"
+                    inputMode={item.type === "numeric" ? "decimal" : "text"}
+                    placeholder={
+                      item.type === "numeric"
+                        ? "Введите число"
+                        : "Введите ответ"
+                    }
                     maxLength={item.type === "numeric" ? 120 : 800}
                     value={
                       typeof answers[selected] === "string"
@@ -396,7 +495,7 @@ function Attempt({ initial }: { initial: WorkDetails }) {
                     editable={!end}
                     onBusy={setFilesBusy}
                   />
-                ) : item.type === "matching" || item.type === "sequence" ? (
+                ) : item.type === "sequence" ? (
                   <OrderedAnswer
                     item={item}
                     value={selectedOptions}
@@ -469,14 +568,12 @@ function Attempt({ initial }: { initial: WorkDetails }) {
                   ) : (
                     <Button
                       onClick={() =>
-                        record.mutate({
-                          submit: true,
-                          snapshot: work,
-                          values: answers,
-                        })
+                        unanswered.length ? setConfirmSubmit(true) : submit()
                       }
                       loading={record.isPending}
-                      disabled={end || filesBusy}
+                      disabled={
+                        end || filesBusy || (hasFiles && attachments.isPending)
+                      }
                     >
                       Сдать работу
                     </Button>
@@ -487,6 +584,41 @@ function Attempt({ initial }: { initial: WorkDetails }) {
             <Paper className={styles.panel}>
               <Stack gap={14}>
                 <Title order={2}>Вопросы</Title>
+                <Text size="sm" c="dimmed">
+                  Отвечено {work.questions.length - unanswered.length} из{" "}
+                  {work.questions.length}
+                </Text>
+                <Modal
+                  opened={confirmSubmit && !end}
+                  title="Остались вопросы без ответа"
+                  centered
+                  onClose={() => setConfirmSubmit(false)}
+                >
+                  <Stack>
+                    <Text>
+                      Проверьте задания{" "}
+                      {unanswered.map((i) => i + 1).join(", ")}. После сдачи
+                      изменить ответы и прикрепить фото будет нельзя.
+                    </Text>
+                    <Group justify="end">
+                      <Button
+                        variant="light"
+                        disabled={record.isPending || filesBusy}
+                        onClick={submit}
+                      >
+                        Всё равно сдать
+                      </Button>
+                      <Button
+                        onClick={() => {
+                          setConfirmSubmit(false);
+                          setSelected(unanswered[0] ?? 0);
+                        }}
+                      >
+                        Вернуться к заданию
+                      </Button>
+                    </Group>
+                  </Stack>
+                </Modal>
                 <Group gap={8}>
                   {work.questions.map((_, index) => (
                     <Button
@@ -495,8 +627,18 @@ function Attempt({ initial }: { initial: WorkDetails }) {
                       aria-label={`Вопрос ${index + 1}`}
                       disabled={filesBusy}
                       aria-pressed={index === selected}
-                      color={index === selected ? "lime.4" : "ink.1"}
-                      c="ink.9"
+                      color={
+                        index === selected
+                          ? "lime.4"
+                          : unanswered.includes(index)
+                            ? "ink.1"
+                            : "ink.9"
+                      }
+                      c={
+                        index === selected || unanswered.includes(index)
+                          ? "ink.9"
+                          : "white"
+                      }
                       onClick={() => setSelected(index)}
                     >
                       {index + 1}

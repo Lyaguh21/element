@@ -5,6 +5,7 @@ import {
   Group,
   Image,
   Loader,
+  Menu,
   Pagination,
   Stack,
   Text,
@@ -17,11 +18,31 @@ import { api } from "@/shared/api/http";
 import { useActionNotification } from "@/shared/lib/use-action-notification";
 import { nodeAt } from "../model/course-outline";
 
-export function LessonFile({ url, name }: { url: string; name: string }) {
-  const slides = /\.pptx?$/i.test(name);
+export function uploadAsset(courseId: string, file: File) {
+  return api<{ path: string }>(
+    "learning/courses/" +
+      courseId +
+      "/assets?name=" +
+      encodeURIComponent(file.name),
+    "POST",
+    file,
+    "application/octet-stream",
+  );
+}
+
+export function LessonFile({
+  url,
+  name,
+  children,
+  visibility,
+}: React.PropsWithChildren<{
+  visibility?: React.ReactNode;
+  url: string;
+  name: string;
+}>) {
   const document = /\.(pdf|docx?|pptx?|txt|md)$/i.test(name);
   const image = /\.(png|jpe?g|webp|gif)$/i.test(name);
-  const [opened, setOpened] = useState(slides || image);
+  const [opened, setOpened] = useState(false);
   const [page, setPage] = useState(1);
   const info = useQuery({
     queryKey: ["materials", "preview", url],
@@ -33,10 +54,16 @@ export function LessonFile({ url, name }: { url: string; name: string }) {
   });
   return (
     <Stack gap="sm">
-      <Group justify="space-between">
-        <Text fw={500} style={{ overflowWrap: "anywhere" }}>
+      <Group justify="space-between" wrap="nowrap">
+        <Text
+          fw={500}
+          style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}
+        >
           {name}
         </Text>
+        {visibility}
+      </Group>
+      <Group justify="space-between" gap="xs">
         <Group gap="xs">
           {(document || image) && (
             <Button
@@ -47,10 +74,15 @@ export function LessonFile({ url, name }: { url: string; name: string }) {
               {opened ? "Свернуть" : "Открыть"}
             </Button>
           )}
-          <Button component="a" href={url} size="compact-sm" variant="subtle">
+          <Button component="a" href={url} size="compact-sm" variant="white">
             Скачать
           </Button>
         </Group>
+        {children && (
+          <Group gap="xs" ml="auto">
+            {children}
+          </Group>
+        )}
       </Group>
       {opened && (
         <>
@@ -106,15 +138,7 @@ export function CourseUpload({
         throw new Error("Нужны непустые файлы до 50 МБ каждый");
       for (const [index, file] of files.entries()) {
         setProgress(index + 1 + " из " + files.length);
-        const { path } = await api<{ path: string }>(
-          "learning/courses/" +
-            course.id +
-            "/assets?name=" +
-            encodeURIComponent(file.name),
-          "POST",
-          file,
-          "application/octet-stream",
-        );
+        const { path } = await uploadAsset(course.id, file);
         lesson.materials.push({ type: "file", title: file.name, path });
       }
       return saveCourse(draft);
@@ -134,9 +158,13 @@ export function CourseUpload({
       }}
     >
       {(props) => (
-        <Button {...props} disabled={upload.isPending} variant="light">
-          {upload.isPending ? progress : "Загрузить файл"}
-        </Button>
+        <Menu.Item
+          {...props}
+          closeMenuOnClick={false}
+          disabled={upload.isPending}
+        >
+          {upload.isPending ? progress : "Файл в выбранный урок"}
+        </Menu.Item>
       )}
     </FileButton>
   );

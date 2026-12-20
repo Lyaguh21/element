@@ -7,7 +7,7 @@ import {
 import type { Database } from "../database.js";
 import type { OpenRouter } from "./openrouter.js";
 import { renderDocument, putObject } from "./bucket.js";
-import { keyedTest, numberedTasks } from "./keyed-test.js";
+import { applyKey, keyedTest, numberedTasks } from "./keyed-test.js";
 import { metered } from "./ai-limit.js";
 
 export async function documentTest(
@@ -60,8 +60,18 @@ export async function documentTest(
     if (!keys.length && !keyText.trim())
       throw new BadRequestException("Файл ответов пуст");
   }
-  const tasks = numberedTasks(text);
-  let direct = keyText && keyedTest(text, keyText, pictures);
+  const numbered = numberedTasks(text);
+  const tasks =
+    numbered.every((t, i) => t.number === i + 1 && t.text.length <= 12000) &&
+    numbered.length <= 100
+      ? numbered
+      : [];
+  const local =
+    keyText && tasks.length ? keyedTest(text, keyText, pictures) : undefined;
+  const direct =
+    local && local.draft.questions.every((q) => q.type !== "file_answer")
+      ? local
+      : undefined;
   const size = [...pages, ...keys].reduce((sum, p) => sum + p.length, 0);
   if (
     !direct &&
@@ -81,36 +91,67 @@ export async function documentTest(
         keyText.length +
         " символов. Лимиты: 12 страниц на документ, 18 МБ суммарно, 60 000 символов ключа.",
     );
-  if (
-    !answer &&
-    tasks.length &&
-    tasks.length <= 100 &&
-    text.length < 60000 &&
-    tasks.every((t, i) => t.number === i + 1 && t.text.length <= 12000) &&
-    pictures.every((p) => p.task > 0 && p.task <= tasks.length) &&
-    texts.every((t) => t.trim().length > 30)
-  ) {
-    const solved = await metered(db, cabinetId, "TEST_DRAFT", () =>
-      openRouter.solveNumbered(tasks, pages),
-    );
-    direct = keyedTest(text, solved.keyText, pictures);
-    if (!direct)
-      throw new UnprocessableEntityException(
-        "Не удалось сопоставить ответы ИИ с номерами заданий. Добавьте файл ответов в урок.",
-      );
-  }
-  const { draft, figures } =
-    direct ||
+  const imported =
+    direct ??
     (await metered(db, cabinetId, "TEST_DRAFT", () =>
       openRouter.importPages(
         pages,
         keys,
         pictures,
         keyText,
-        tasks.map((t) => t.number),
+        tasks,
+        text.length <= 60000 ? texts : [],
       ),
     ));
-
+  const { draft, figures } = imported;
+  // Exact numbered choice keys and original diagrams take precedence over model guesses.
+  if (local && !direct) {
+    const questions: typeof draft.questions = [];
+    const boxes: typeof figures = [];
+    const replaced = new Set<number>();
+    for (const [i, question] of draft.questions.entries()) {
+      const number = imported.sources[i];
+      const task = tasks.find((t) => t.number === number);
+      if (!task) {
+        questions.push(question);
+        boxes.push(figures[i]);
+        continue;
+      }
+      const indices = local.sources.flatMap((n, index) =>
+        n === task.number ? [index] : [],
+      );
+      const original = local.draft.questions[indices[0]];
+      if (original.type !== "file_answer") {
+        if (replaced.has(task.number)) continue;
+        replaced.add(task.number);
+        const related = imported.sources.flatMap((n, index) =>
+          n === task.number ? [figures[index]] : [],
+        );
+        for (const [part, index] of indices.entries()) {
+          questions.push(local.draft.questions[index]);
+          // Preserve vector diagrams found only by the model, including
+          // a shared illustration for several lettered subquestions.
+          boxes.push(
+            related.length === indices.length ? related[part] : related.flat(),
+          );
+        }
+      } else {
+        const single =
+          imported.sources.filter((n) => n === task.number).length === 1;
+        questions.push(
+          single ? applyKey(question, task.text, original.reference) : question,
+        );
+        boxes.push(figures[i]);
+      }
+    }
+    if (questions.length > 100)
+      throw new BadRequestException(
+        "В работе больше 100 вопросов. Разделите документ.",
+      );
+    draft.questions = questions;
+    figures.splice(0, figures.length, ...boxes);
+  }
+  const saved = new Map<string, string>();
   for (const [i, figure] of figures.entries()) {
     if (!Array.isArray(figure) || !figure.length) continue;
     const boxes = figure;
@@ -141,23 +182,28 @@ export async function documentTest(
             ".",
         );
       }
-      const response = await fetch(
-        (process.env.DOCUMENT_URL || "http://127.0.0.1:9071") +
-          "/crop/" +
-          box.slice(1).join("/"),
-        {
-          method: "POST",
-          body: Buffer.from(pages[page - 1], "base64"),
-          signal: AbortSignal.timeout(15000),
-        },
-      );
-      if (!response.ok)
-        throw new UnprocessableEntityException("Не удалось выделить рисунок");
-      const imageId = randomUUID();
-      await putObject(
-        "figures/" + cabinetId + "/" + imageId,
-        Buffer.from(await response.arrayBuffer()),
-      );
+      const key = box.join("/");
+      let imageId = saved.get(key);
+      if (!imageId) {
+        const response = await fetch(
+          (process.env.DOCUMENT_URL || "http://127.0.0.1:9071") +
+            "/crop/" +
+            box.slice(1).join("/"),
+          {
+            method: "POST",
+            body: Buffer.from(pages[page - 1], "base64"),
+            signal: AbortSignal.timeout(15000),
+          },
+        );
+        if (!response.ok)
+          throw new UnprocessableEntityException("Не удалось выделить рисунок");
+        imageId = randomUUID();
+        await putObject(
+          "figures/" + cabinetId + "/" + imageId,
+          Buffer.from(await response.arrayBuffer()),
+        );
+        saved.set(key, imageId);
+      }
       const question = draft.questions[i];
       if (!question.imageId) question.imageId = imageId;
       else (question.extraImages ??= []).push(imageId);

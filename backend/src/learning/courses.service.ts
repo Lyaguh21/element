@@ -100,6 +100,7 @@ export class CoursesService {
     version: number,
     path: unknown,
     source?: unknown,
+    answerSource?: unknown,
   ) {
     if (
       !Array.isArray(path) ||
@@ -151,11 +152,20 @@ export class CoursesService {
         (p) =>
           p === material.path || !["Ответы", "Материал"].includes(classify(p)),
       );
-      const key = answerFor(
-        material.path,
-        paths.filter((p) => classify(p) === "Ответы" && p !== material.path),
-        works,
-      );
+      if (
+        answerSource !== undefined &&
+        (typeof answerSource !== "string" ||
+          answerSource === source ||
+          !paths.includes(answerSource))
+      )
+        throw new BadRequestException("Выберите файл ответов в этом уроке");
+      const key =
+        answerSource ??
+        answerFor(
+          material.path,
+          paths.filter((p) => classify(p) === "Ответы" && p !== material.path),
+          works,
+        );
       for (const file of lesson.materials) {
         if ((file.type === "file" ? file.path : file.sourcePath) === key && key)
           file.hidden = true;

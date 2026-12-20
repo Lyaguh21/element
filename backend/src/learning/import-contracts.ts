@@ -18,6 +18,20 @@ export type DraftQuestion = (
       options: string[];
       correct: number[];
     }
+  | { type: "fill_blank"; text: string; options: string[]; correct: string[] }
+  | {
+      type: "true_false";
+      text: string;
+      statements: string[];
+      correct: number[];
+    }
+  | {
+      type: "table";
+      text: string;
+      headers: string[];
+      rows: string[][];
+      correct: string[];
+    }
   | { type: "short_answer"; text: string; correct: string[] }
   | { type: "numeric"; text: string; target: number; tolerance: number }
   | { type: "long_answer"; text: string; reference: string; rubric: string }
@@ -126,6 +140,9 @@ export function validateTestDraft(input: unknown): Validation<TestDraft> {
         (scoring === "ege_1err" || scoring === "per_item") &&
         (type === "multiple_choice" ||
           type === "matching" ||
+          type === "fill_blank" ||
+          type === "table" ||
+          type === "true_false" ||
           type === "sequence")
       )
     ) {
@@ -165,6 +182,92 @@ export function validateTestDraft(input: unknown): Validation<TestDraft> {
         ? { scoring }
         : {}),
     };
+    if (type === "fill_blank") {
+      const count = statement.split("___").length - 1;
+      const bank = options ?? [];
+      if (!count || count > 24 || !strings(correct, count, count, 800))
+        report(
+          "correct",
+          "Укажите по одному ответу на каждый пропуск ___ (от 1 до 24)",
+        );
+      else if (
+        !strings(bank, 0, 48, 800) ||
+        new Set(bank).size !== bank.length ||
+        (bank.length && correct.some((word) => !bank.includes(word)))
+      )
+        report(
+          "options",
+          "Укажите разные варианты и включите все правильные слова или оставьте список пустым",
+        );
+      else
+        questions.push({
+          type,
+          text: statement,
+          options: bank,
+          correct,
+          ...weight,
+        });
+      return;
+    }
+    if (type === "true_false") {
+      const { statements } = question;
+      if (
+        !strings(statements, 1, 40, 4000) ||
+        !Array.isArray(correct) ||
+        correct.length !== statements.length ||
+        !correct.every((n) => n === 0 || n === 1)
+      )
+        report(
+          "correct",
+          "Отметьте каждое утверждение как верное (1) или неверное (0)",
+        );
+      else
+        questions.push({
+          type,
+          text: statement,
+          statements,
+          correct,
+          ...weight,
+        });
+      return;
+    }
+    if (type === "table") {
+      const { headers, rows } = question;
+      if (
+        !strings(headers, 1, 12, 400) ||
+        !Array.isArray(rows) ||
+        !rows.length ||
+        rows.length > 30 ||
+        !rows.every(
+          (row) =>
+            Array.isArray(row) &&
+            row.length === headers.length &&
+            row.every((cell) => cell === "" || text(cell, 800)),
+        )
+      ) {
+        report(
+          "rows",
+          "Укажите заголовки и одинаковое число ячеек в каждой строке. До 12 столбцов и 30 строк",
+        );
+        return;
+      }
+      const count = rows.flat().filter((c) => c === "").length;
+      if (!count || count > 100 || !strings(correct, count, count, 800))
+        report(
+          "correct",
+          "Укажите ответы для всех пустых ячеек по строкам (от 1 до 100)",
+        );
+      else
+        questions.push({
+          type,
+          text: statement,
+          headers,
+          rows,
+          correct,
+          ...weight,
+        });
+      return;
+    }
     if (type === "numeric") {
       const { target, tolerance } = question;
       if (
@@ -218,11 +321,8 @@ export function validateTestDraft(input: unknown): Validation<TestDraft> {
       return;
     }
     const left = question.left;
-    if (type === "matching" && !strings(left, 2, options.length, 4000)) {
-      report(
-        "left",
-        "Укажите от двух элементов левого столбца, не больше числа вариантов справа",
-      );
+    if (type === "matching" && !strings(left, 2, 24, 4000)) {
+      report("left", "Укажите от 2 до 24 элементов левого столбца");
       return;
     }
     if (
@@ -233,14 +333,16 @@ export function validateTestDraft(input: unknown): Validation<TestDraft> {
       (type === "matching" &&
         Array.isArray(left) &&
         correct.length !== left.length) ||
-      new Set(correct).size !== correct.length ||
+      (type !== "matching" && new Set(correct).size !== correct.length) ||
       !correct.every(
         (item) => Number.isInteger(item) && item >= 0 && item < options.length,
       )
     ) {
       report(
         "correct",
-        "Используйте уникальные индексы правильных вариантов с нуля",
+        type === "matching"
+          ? "Укажите индекс справа для каждой строки слева, начиная с нуля"
+          : "Используйте уникальные индексы правильных вариантов с нуля",
       );
       return;
     }

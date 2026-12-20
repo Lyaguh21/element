@@ -165,12 +165,24 @@ export class FinanceService {
     amount: number,
     from: Date,
     to: Date,
+    paidAt = new Date(),
+    selected?: ReadonlyMap<string, number>,
   ) {
     const { cabinetId } = await this.scope(account);
     if (account.role !== "TUTOR") throw new ForbiddenException();
     const rows = (await this.rows(account, cabinetId, studentId, from, to))
       .filter((row) => row.chargeKopecks > (row.paidKopecks ?? 0))
       .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+    if (selected) {
+      const balances = new Map(
+        rows.map((row) => [row.id, row.chargeKopecks - (row.paidKopecks ?? 0)]),
+      );
+      for (const [id, value] of selected)
+        if (value > (balances.get(id) ?? 0))
+          throw new ConflictException(
+            "Долг по выбранным занятиям изменился. Проверьте распределение.",
+          );
+    }
     const debt = rows.reduce(
       (sum, row) => sum + row.chargeKopecks - (row.paidKopecks ?? 0),
       0,
@@ -183,11 +195,14 @@ export class FinanceService {
     return this.db.$transaction(async (tx) => {
       let left = amount;
       let lessons = 0;
-      const paidAt = new Date();
+
       for (const row of rows) {
         if (!left) break;
         const previous = row.paidKopecks ?? 0;
-        const applied = Math.min(left, row.chargeKopecks - previous);
+        const applied = selected
+          ? selected.get(row.id)
+          : Math.min(left, row.chargeKopecks - previous);
+        if (!applied) continue;
         const where = {
           cabinetId,
           studentId,

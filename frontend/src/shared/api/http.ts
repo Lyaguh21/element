@@ -11,17 +11,23 @@ export class ApiError extends Error {
 export async function api<T>(
   path: string,
   method = "GET",
-  data?: Record<string, unknown> | File,
+  data?: Record<string, unknown> | File | FormData,
   fileType = "application/zip",
 ): Promise<T> {
   const file = data instanceof File;
   const response = await fetch(`/api/${path}`, {
     method,
     credentials: "include",
-    headers: data
-      ? { "Content-Type": file ? fileType : "application/json" }
-      : undefined,
-    body: file ? data : data ? JSON.stringify(data) : undefined,
+    headers:
+      data && !(data instanceof FormData)
+        ? { "Content-Type": file ? fileType : "application/json" }
+        : undefined,
+    body:
+      file || data instanceof FormData
+        ? data
+        : data
+          ? JSON.stringify(data)
+          : undefined,
   });
   if (response.status === 204) return undefined as T;
   const json: unknown = await response.json().catch(() => undefined);

@@ -2,7 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { api } from "@/shared/api/http";
 import { moscowOffset, wallTime } from "@/shared/config/time-zone";
 
-export type Answer = number[] | string | null;
+export type Answer = number[] | string[] | string | null;
 export const questionKinds = {
   single_choice: "Один вариант",
   multiple_choice: "Несколько вариантов",
@@ -10,8 +10,11 @@ export const questionKinds = {
   numeric: "Число",
   sequence: "Последовательность",
   matching: "Соответствие",
-  long_answer: "Развёрнутый ответ",
-  file_answer: "Фото или PDF",
+  fill_blank: "Вставить слова",
+  true_false: "Верно или неверно",
+  table: "Заполнить таблицу",
+  long_answer: "Текстовый ответ",
+  file_answer: "Развёрнутый ответ с фото",
 };
 export type QuestionType = keyof typeof questionKinds;
 export type Question = {
@@ -22,6 +25,9 @@ export type Question = {
   options?: string[];
   correct?: number[] | string[];
   left?: string[];
+  statements?: string[];
+  headers?: string[];
+  rows?: string[][];
   target?: number;
   tolerance?: number;
   rubric?: string;

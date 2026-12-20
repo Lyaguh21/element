@@ -1,3 +1,15 @@
+import {
+  IconCalendarWeek,
+  IconChevronDown,
+  IconChevronRight,
+} from "@tabler/icons-react";
+import {
+  ActionIcon,
+  Avatar,
+  Checkbox,
+  Divider,
+  ScrollArea,
+} from "@mantine/core";
 import { api } from "@/shared/api/http";
 import { DatePickerInput, MonthPickerInput } from "@mantine/dates";
 import "dayjs/locale/ru";
@@ -206,6 +218,21 @@ function TransferDetails({
   );
 }
 
+const lessonDate = new Intl.DateTimeFormat("ru-RU", {
+  day: "numeric",
+  month: "short",
+  weekday: "short",
+  timeZone: "Europe/Moscow",
+});
+function shortDate(date: string) {
+  const parts = lessonDate.formatToParts(new Date(date));
+  const part = (type: string) => parts.find((p) => p.type === type)?.value;
+  return (
+    part("day") + " " + part("month")?.replace(".", "") + ", " + part("weekday")
+  );
+}
+const earliest = (a: LedgerRow, b: LedgerRow) =>
+  a.date.localeCompare(b.date) || a.id.localeCompare(b.id);
 function TransferDialog({
   rows,
   month,
@@ -221,18 +248,48 @@ function TransferDialog({
   const [amount, setAmount] = useState<number | string>("");
   const notify = useActionNotification();
   const client = useQueryClient();
-  const debt = rows
+  const [date, setDate] = useState<string | null>(dateInMoscow());
+  const [manual, setManual] = useState<string[] | null>(null);
+  const lessons = rows
     .filter((row) => row.studentId === student)
-    .reduce((total, row) => total + remainingAmount(row), 0);
-  const kopecks = typeof amount === "number" ? Math.round(amount * 100) : 0;
+    .sort(earliest);
+  const debt = sum(lessons, remainingAmount);
+  const kopecks =
+    Math.round(Number(String(amount).replace(",", ".")) * 100) || 0;
+  let left = kopecks;
+  const allocations = lessons.map((row) => {
+    const value = manual
+      ? manual.includes(row.id)
+        ? remainingAmount(row)
+        : 0
+      : Math.min(left, remainingAmount(row));
+    left -= value;
+    return { id: row.id, amount: value };
+  });
+  function toggle(id: string) {
+    const next = new Set(
+      allocations.filter((item) => item.amount > 0).map((item) => item.id),
+    );
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setManual([...next]);
+    setAmount(
+      sum(
+        lessons.filter((row) => next.has(row.id)),
+        remainingAmount,
+      ) / 100 || "",
+    );
+  }
   const valid =
-    !!student && kopecks > 0 && kopecks <= debt && kopecks <= 999_999_999;
+    !!student && !!date && kopecks > 0 && !left && kopecks <= 999_999_999;
   const save = useMutation({
     mutationFn: () => {
       const [year, monthNumber] = month.split("-").map(Number);
       return api<{ lessons: number }>("finance/transfer", "POST", {
         studentId: student,
         amount: kopecks,
+        paidAt: new Date(date + "T00:00:00+03:00").toISOString(),
+        allocations: allocations.filter((item) => item.amount > 0),
         from: new Date(Date.UTC(year, monthNumber - 1, 1, -3)).toISOString(),
         to: new Date(Date.UTC(year, monthNumber, 1, -3)).toISOString(),
       });
@@ -251,10 +308,20 @@ function TransferDialog({
         if (!save.isPending) close();
       }}
       centered
-      size={480}
+      size={620}
+      yOffset={12}
       radius="xl"
       padding={24}
       title="Записать перевод"
+      styles={{
+        header: { paddingBottom: 4 },
+        close: {
+          background: "var(--element-secondary)",
+          borderRadius: 12,
+          width: 36,
+          height: 36,
+        },
+      }}
       classNames={{
         content: styles.surface,
         header: styles.surface,
@@ -263,43 +330,153 @@ function TransferDialog({
     >
       <Stack
         component="form"
-        gap={16}
+        gap="clamp(10px, calc(10vh - 60px), 16px)"
         onSubmit={(event) => {
           event.preventDefault();
           if (valid && !save.isPending) save.mutate();
         }}
       >
+        <Text size="sm" c="dimmed">
+          Добавьте перевод, который уже поступил на ваш счёт.
+        </Text>
         <Select
+          disabled={save.isPending}
+          withAsterisk={false}
+          rightSection={<IconChevronDown size={16} />}
           label="Ученик"
           placeholder="Выберите ученика с долгом"
           searchable
           required
           value={student}
-          onChange={setStudent}
+          onChange={(id) => {
+            setStudent(id);
+            setAmount("");
+            setManual(null);
+          }}
           data={[
             ...new Map(rows.map((row) => [row.studentId, row.student])),
           ].map(([value, label]) => ({ value, label }))}
           nothingFoundMessage="За выбранный месяц должников нет"
         />
-        <NumberInput
-          label="Сумма перевода, ₽"
-          placeholder="Введите полученную сумму"
-          min={0}
-          decimalScale={2}
-          value={amount}
-          onChange={setAmount}
-          required
-          error={
-            !!student &&
-            kopecks > debt &&
-            "Сумма превышает долг за выбранный месяц"
-          }
-        />
+        <SimpleGrid cols={{ base: 1, xs: 2 }} spacing={16}>
+          <NumberInput
+            disabled={save.isPending}
+            withAsterisk={false}
+            hideControls
+            thousandSeparator=" "
+            suffix=" ₽"
+            decimalSeparator=","
+            allowedDecimalSeparators={[",", "."]}
+            allowNegative={false}
+            label="Сумма перевода"
+            placeholder="Введите полученную сумму"
+            min={0}
+            decimalScale={2}
+            value={amount}
+            onChange={(value) => {
+              setManual(null);
+              setAmount(value);
+            }}
+            required
+            error={
+              !!student &&
+              kopecks > debt &&
+              "Сумма превышает долг за выбранный месяц"
+            }
+          />
+          <DatePickerInput
+            locale="ru"
+            label="Дата перевода"
+            placeholder="Выберите дату"
+            valueFormat="D MMMM YYYY"
+            maxDate={dateInMoscow()}
+            value={date}
+            onChange={setDate}
+            disabled={save.isPending}
+            rightSection={<IconCalendarWeek size={18} />}
+          />
+        </SimpleGrid>
         {student && (
-          <Text size="sm" c="dimmed">
-            Долг за выбранный месяц — {formatMoney(debt)}. Сумма зачтётся в счёт
-            самых ранних занятий.
-          </Text>
+          <>
+            <Divider />
+            <Stack gap={6}>
+              <Text fw={600}>Зачесть в оплату занятий</Text>
+              <Text size="sm" c="dimmed">
+                {manual
+                  ? "Сумма рассчитана по выбранным занятиям."
+                  : "Предложили самые ранние уроки. Выбор можно изменить."}
+              </Text>
+              <ScrollArea.Autosize
+                mah="clamp(120px, calc(100dvh - 480px), 245px)"
+                offsetScrollbars="present"
+                className={styles.allocation}
+              >
+                {lessons.map((row, index) => {
+                  const applied = allocations[index].amount;
+                  const balance = remainingAmount(row);
+                  return (
+                    <Group
+                      key={row.id}
+                      wrap="nowrap"
+                      gap={8}
+                      className={styles.paymentRow}
+                    >
+                      <Checkbox
+                        checked={applied > 0}
+                        disabled={save.isPending}
+                        onChange={() => toggle(row.id)}
+                        size="md"
+                        color="var(--element-accent)"
+                        iconColor="black"
+                        radius={7}
+                        label={row.title || lessonKindLabel(row.kind)}
+                        description={
+                          shortDate(row.date) +
+                          " · к оплате " +
+                          formatMoney(balance)
+                        }
+                        styles={{
+                          root: { flex: 1, minWidth: 0 },
+                          body: { alignItems: "center" },
+                          label: {
+                            fontSize: 14,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                            overflowWrap: "anywhere",
+                          },
+                          description: { fontSize: 12 },
+                          labelWrapper: { flex: 1 },
+                        }}
+                      />
+                      <Stack gap={0} align="end">
+                        <Text fw={600}>
+                          {applied ? formatMoney(applied) : "—"}
+                        </Text>
+                        {applied > 0 && applied < balance && (
+                          <Text size="xs" c="#a32727">
+                            Останется {formatMoney(balance - applied)}
+                          </Text>
+                        )}
+                      </Stack>
+                    </Group>
+                  );
+                })}
+              </ScrollArea.Autosize>
+            </Stack>
+            <Group justify="space-between">
+              <Text size="sm" fw={600}>
+                Распределено
+              </Text>
+              <Text fw={600}>
+                {formatMoney(kopecks - left)} из {formatMoney(kopecks)}
+              </Text>
+            </Group>
+            {manual && left !== 0 && (
+              <Text c="red" size="sm">
+                Остаток изменился. Выберите занятия заново.
+              </Text>
+            )}
+          </>
         )}
         {save.error && (
           <Alert color="red" role="alert">
@@ -509,6 +686,102 @@ function PaymentStatus({ row }: { row: LedgerRow }) {
   );
 }
 
+const plural = new Intl.PluralRules("ru");
+function DebtRow({
+  items,
+  record,
+}: {
+  items: LedgerRow[];
+  record: () => void;
+}) {
+  const [opened, setOpened] = useState(false);
+  const name = items[0].student;
+  const form = plural.select(items.length);
+  const toggle = () => setOpened((value) => !value);
+  return (
+    <>
+      <Table.Tr
+        className={styles.debtRow}
+        onClick={toggle}
+        data-opened={opened || undefined}
+      >
+        <Table.Td>
+          <Group gap={8} wrap="nowrap">
+            <Avatar
+              size={36}
+              radius={12}
+              bg="var(--element-secondary)"
+              c="black"
+              name={name}
+            />
+            <Text fw={600}>{name}</Text>
+          </Group>
+        </Table.Td>
+        <Table.Td>
+          {items.length}{" "}
+          {form === "one" ? "занятие" : form === "few" ? "занятия" : "занятий"}
+        </Table.Td>
+        <Table.Td ta="right">
+          <Text fw={600}>{formatMoney(sum(items, remainingAmount))}</Text>
+        </Table.Td>
+        <Table.Td>
+          <Group gap={14} justify="end" wrap="nowrap">
+            <Button
+              variant="light"
+              bg="var(--element-secondary)"
+              onClick={(event) => {
+                event.stopPropagation();
+                record();
+              }}
+            >
+              Записать перевод
+            </Button>
+            <ActionIcon
+              variant="transparent"
+              c="inherit"
+              size={20}
+              aria-expanded={opened}
+              aria-label={
+                (opened ? "Свернуть занятия · " : "Показать занятия · ") + name
+              }
+            >
+              {opened ? (
+                <IconChevronDown size={16} />
+              ) : (
+                <IconChevronRight size={16} />
+              )}
+            </ActionIcon>
+          </Group>
+        </Table.Td>
+      </Table.Tr>
+      {opened && (
+        <Table.Tr>
+          <Table.Td colSpan={4} pt={0} pb={4}>
+            <Stack gap={0} className={styles.breakdown}>
+              {[...items].sort(earliest).map((row) => (
+                <Group key={row.id} wrap="nowrap" py={8}>
+                  <Text size="sm" c="dimmed" w="13%">
+                    {shortDate(row.date)}
+                  </Text>
+                  <Text size="sm" flex={1}>
+                    {row.title || lessonKindLabel(row.kind)}
+                  </Text>
+                  <Text size="sm" c="dimmed" w="17%">
+                    {row.kind === "group" ? "В группе" : "Индивидуально"}
+                  </Text>
+                  <Text size="sm" fw={600} ta="right" w="10%">
+                    {formatMoney(remainingAmount(row))}
+                  </Text>
+                </Group>
+              ))}
+            </Stack>
+          </Table.Td>
+        </Table.Tr>
+      )}
+    </>
+  );
+}
+
 export function FinancePage() {
   const [month, setMonth] = useState(dateInMoscow().slice(0, 7));
   const query = useQuery(financeQuery(month + "-01"));
@@ -585,8 +858,24 @@ export function FinancePage() {
             />
             <MonthPickerInput
               aria-label="Месяц занятий"
+              variant="unstyled"
+              leftSection={<IconCalendarWeek size={18} />}
+              w={185}
+              styles={{
+                input: {
+                  fontWeight: 600,
+                  color: "#626d60",
+                  fontSize: 14,
+                  whiteSpace: "nowrap",
+                  background: "transparent",
+                },
+              }}
               locale="ru"
-              valueFormat="MMMM YYYY"
+              valueFormat={
+                month === dateInMoscow().slice(0, 7)
+                  ? "[Текущий остаток]"
+                  : "MMMM YYYY"
+              }
               value={month + "-01"}
               maxDate={dateInMoscow()}
               onChange={(value) => {
@@ -602,7 +891,15 @@ export function FinancePage() {
           )}
           {tab === "unpaid" && (
             <>
-              <Title order={2}>Задолженность по ученикам</Title>
+              <Stack gap={4}>
+                <Title order={2}>Задолженность по ученикам</Title>
+                {!!unpaid.length && (
+                  <Text size="sm" c="dimmed">
+                    Раскройте строку, чтобы увидеть занятия и остаток по
+                    каждому.
+                  </Text>
+                )}
+              </Stack>
               {query.data && !unpaid.length && (
                 <Text c="dimmed">За выбранный месяц задолженности нет.</Text>
               )}
@@ -653,13 +950,17 @@ export function FinancePage() {
                 </Stack>
               )}
               {!!unpaid.length && (
-                <Table.ScrollContainer minWidth={660}>
-                  <Table verticalSpacing="md">
+                <Table.ScrollContainer minWidth={720}>
+                  <Table
+                    className={styles.debtTable}
+                    horizontalSpacing={0}
+                    verticalSpacing={8}
+                  >
                     <Table.Thead>
                       <Table.Tr>
-                        <Table.Th>Ученик</Table.Th>
+                        <Table.Th w="44%">Ученик</Table.Th>
                         <Table.Th>Занятия к оплате</Table.Th>
-                        <Table.Th>Остаток</Table.Th>
+                        <Table.Th ta="right">Остаток</Table.Th>
                         <Table.Th aria-label="Действия" />
                       </Table.Tr>
                     </Table.Thead>
@@ -671,35 +972,11 @@ export function FinancePage() {
                             sum(a[1], remainingAmount),
                         )
                         .map(([studentId, items]) => (
-                          <Table.Tr key={studentId}>
-                            <Table.Td>
-                              <details>
-                                <summary>{items[0].student}</summary>
-                                <Stack gap={8} mt={8}>
-                                  {items.map((row) => (
-                                    <Group key={row.id} gap={8}>
-                                      <Text size="xs">
-                                        {formatWorkDate(row.date, offset)} ·{" "}
-                                        {formatMoney(remainingAmount(row))}
-                                      </Text>
-                                    </Group>
-                                  ))}
-                                </Stack>
-                              </details>
-                            </Table.Td>
-                            <Table.Td>{items.length}</Table.Td>
-                            <Table.Td fw={600}>
-                              {formatMoney(sum(items, remainingAmount))}
-                            </Table.Td>
-                            <Table.Td>
-                              <Button
-                                variant="light"
-                                onClick={() => setEntry({ studentId })}
-                              >
-                                Записать перевод
-                              </Button>
-                            </Table.Td>
-                          </Table.Tr>
+                          <DebtRow
+                            key={studentId}
+                            items={items}
+                            record={() => setEntry({ studentId })}
+                          />
                         ))}
                     </Table.Tbody>
                   </Table>

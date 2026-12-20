@@ -122,13 +122,12 @@ function CourseEditor({ course }: { course: Course }) {
       api<{ updated: Course; homeworkId: string }>(
         "learning/courses/" + course.id + "/homework",
         "POST",
-        {
-          version: course.version,
-          path: selected,
-          source,
-        },
+        { version: course.version, path: selected, source },
       ),
-    onSuccess: ({ updated, homeworkId }) => {
+    onSuccess: ({ updated, homeworkId }, input) => {
+      if (input)
+        notify("Тест доступен ученикам курса. Проверьте ключи и рисунки.");
+
       refresh(updated);
       void navigate("/materials/courses/" + course.id + "/tests/" + homeworkId);
     },
@@ -255,7 +254,7 @@ function CourseEditor({ course }: { course: Course }) {
             <Stack gap={16}>
               <Group justify="space-between" gap={6}>
                 <Text fw={500}>Структура курса</Text>
-                <Menu shadow="md" position="bottom-end">
+                <Menu keepMounted shadow="md" position="bottom-end">
                   <Menu.Target>
                     <Button variant="light" h={36} px={10}>
                       Добавить
@@ -281,6 +280,13 @@ function CourseEditor({ course }: { course: Course }) {
                     >
                       Новый урок
                     </Menu.Item>
+                    {activeLesson && (
+                      <CourseUpload
+                        course={course}
+                        selected={selected}
+                        refresh={refresh}
+                      />
+                    )}
                     <Menu.Item
                       onClick={() => setImporting(true)}
                       leftSection={<AssetIcon name="course-zip" />}
@@ -329,51 +335,39 @@ function CourseEditor({ course }: { course: Course }) {
                   </Stack>
                   <Group gap={8}>
                     <Button
-                      loading={homework.isPending}
+                      loading={
+                        homework.isPending && homework.variables === undefined
+                      }
+                      disabled={homework.isPending}
                       onClick={() => homework.mutate(undefined)}
                     >
-                      Создать тест
+                      Создать ДЗ
                     </Button>
-                    <CourseUpload
-                      course={course}
-                      selected={selected}
-                      refresh={refresh}
-                    />
                   </Group>
                 </Group>
-                {activeLesson.materials.map((material, index) => (
-                  <Paper key={index} p={16} className={styles.secondary}>
-                    {material.type === "file" ? (
-                      <LessonFile
-                        key={material.path}
-                        url={assetUrl(course.id, material.path)}
-                        name={material.path.split("/").at(-1)!}
-                      />
-                    ) : (
-                      <Stack gap="xs">
-                        <Text fw={500}>{material.title}</Text>
-                        <FormulaText value={material.markdown} />
-                      </Stack>
-                    )}
-                    <Group justify="space-between" mt="sm">
-                      <Switch
-                        label="Виден ученикам"
-                        disabled={save.isPending}
-                        checked={!material.hidden}
-                        onChange={() => {
-                          const outline = structuredClone(course.outline);
-                          const lesson = nodeAt(outline, selected).node;
-                          if (lesson?.type !== "lesson") return;
-                          lesson.materials[index].hidden = !material.hidden;
-                          save.mutate({ ...course, outline });
-                        }}
-                      />
+                {activeLesson.materials.map((material, index) => {
+                  const visibility = (
+                    <Switch
+                      label="Виден ученикам"
+                      disabled={save.isPending}
+                      checked={!material.hidden}
+                      onChange={() => {
+                        const outline = structuredClone(course.outline);
+                        const lesson = nodeAt(outline, selected).node;
+                        if (lesson?.type !== "lesson") return;
+                        lesson.materials[index].hidden = !material.hidden;
+                        save.mutate({ ...course, outline });
+                      }}
+                    />
+                  );
+                  const actions = (
+                    <>
                       {material.type === "file" &&
                         /\.(docx?|pdf)$/i.test(material.path) &&
                         plan?.aiAgentAvailable && (
                           <Button
-                            size="xs"
-                            variant="light"
+                            size="compact-sm"
+                            variant="white"
                             leftSection={<IconSparkles size={16} />}
                             disabled={homework.isPending || save.isPending}
                             loading={
@@ -383,20 +377,22 @@ function CourseEditor({ course }: { course: Course }) {
                             onClick={() => {
                               if (
                                 window.confirm(
-                                  "Создать отдельный тест? При необходимости работа и файл ответов из урока будут отправлены в OpenRouter. Тест станет доступен ученикам, а исходник будет скрыт.",
+                                  "Создать отдельное ДЗ? При необходимости работа и файл ответов из урока будут отправлены в OpenRouter. Тест станет доступен ученикам, а исходник будет скрыт.",
                                 )
                               )
                                 homework.mutate(material.path);
                             }}
                           >
-                            Создать тест из файла
+                            Создать ДЗ из файла
                           </Button>
                         )}
                       <ActionIcon
                         aria-label={"Удалить " + material.title}
                         disabled={save.isPending}
                         color="red"
-                        variant="light"
+                        size={44}
+                        radius="md"
+                        variant="white"
                         onClick={() => {
                           const outline = structuredClone(course.outline);
                           const lesson = nodeAt(outline, selected).node;
@@ -411,9 +407,35 @@ function CourseEditor({ course }: { course: Course }) {
                       >
                         <IconTrash size={18} />
                       </ActionIcon>
-                    </Group>
-                  </Paper>
-                ))}
+                    </>
+                  );
+                  return (
+                    <Paper
+                      key={material.type === "file" ? material.path : index}
+                      p={16}
+                      className={styles.secondary}
+                    >
+                      {material.type === "file" ? (
+                        <LessonFile
+                          visibility={visibility}
+                          url={assetUrl(course.id, material.path)}
+                          name={material.path.split("/").at(-1)!}
+                        >
+                          {actions}
+                        </LessonFile>
+                      ) : (
+                        <Stack gap="xs">
+                          <Group justify="space-between">
+                            <Text fw={500}>{material.title}</Text>
+                            {visibility}
+                            {actions}
+                          </Group>
+                          <FormulaText value={material.markdown} />
+                        </Stack>
+                      )}
+                    </Paper>
+                  );
+                })}
                 {assignments.map((assignment, i) => (
                   <Paper key={ids[i]} className={styles.secondary} p={16}>
                     <Stack gap={8}>

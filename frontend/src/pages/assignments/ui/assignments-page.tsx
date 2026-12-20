@@ -1,3 +1,4 @@
+import { structured, StructuredAnswer } from "@/entities/work";
 import { Image as Figure } from "@mantine/core";
 import { useActionNotification } from "@/shared/lib/use-action-notification";
 import {
@@ -286,7 +287,14 @@ function ReviewForm({ id, close }: { id: string; close: () => void }) {
                       : `${points ?? 0} / ${question.maxScore ?? 1}`}
                   </Badge>
                 </Group>
-                {question.type === "file_answer" ? (
+                {structured(question) ? (
+                  <>
+                    <Text size="sm">Ответ ученика</Text>
+                    <StructuredAnswer item={question} value={answer} />
+                    <Text size="sm">Правильный ответ</Text>
+                    <StructuredAnswer item={question} value={correct} />
+                  </>
+                ) : question.type === "file_answer" ? (
                   <WorkAttachments
                     deliveryId={detail.id}
                     position={index}
@@ -303,21 +311,23 @@ function ReviewForm({ id, close }: { id: string; close: () => void }) {
                     />
                   </Text>
                 )}
-                <Text size="sm" c="dimmed">
-                  <FormulaText
-                    value={
-                      "Ключ: " +
-                      (question.type === "numeric"
-                        ? String(question.target) +
-                          " ± " +
-                          String(question.tolerance)
-                        : question.type === "long_answer" ||
-                            question.type === "file_answer"
-                          ? (question.reference ?? "")
-                          : readable(correct))
-                    }
-                  />
-                </Text>
+                {!structured(question) && (
+                  <Text size="sm" c="dimmed">
+                    <FormulaText
+                      value={
+                        "Ключ: " +
+                        (question.type === "numeric"
+                          ? String(question.target) +
+                            " ± " +
+                            String(question.tolerance)
+                          : question.type === "long_answer" ||
+                              question.type === "file_answer"
+                            ? (question.reference ?? "")
+                            : readable(correct))
+                      }
+                    />
+                  </Text>
+                )}
                 {question.rubric && (
                   <Text size="sm" c="dimmed">
                     <FormulaText value={"Критерии: " + question.rubric} />

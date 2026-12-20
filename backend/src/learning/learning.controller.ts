@@ -1,3 +1,5 @@
+import { FileFieldsInterceptor } from "@nestjs/platform-express";
+import { UploadedFiles, UseInterceptors } from "@nestjs/common";
 import { documentTest } from "./document-test.js";
 import { metered, usedTokens } from "../learning/ai-limit.js";
 import type {
@@ -143,15 +145,44 @@ export class LearningController {
 
   @Post("ai/document/:ext")
   @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [
+        { name: "task", maxCount: 1 },
+        { name: "answer", maxCount: 1 },
+      ],
+      { limits: { files: 2, fields: 0, fileSize: 20_971_520 } },
+    ),
+  )
   async document(
     @Req() request: Request,
     @Param("ext") ext: string,
     @Body() body: unknown,
+    @UploadedFiles()
+    files?: {
+      task?: { buffer: Buffer }[];
+      answer?: { originalname: string; buffer: Buffer }[];
+    },
   ) {
     const cabinetId = await this.tutor(request);
-    if (!["doc", "docx", "pdf"].includes(ext) || !Buffer.isBuffer(body))
+    const task = files?.task?.[0]?.buffer ?? body;
+    const answer = files?.answer?.[0];
+    if (answer && !answer.buffer.length)
+      throw new BadRequestException("Файл ответов пуст");
+    if (
+      !["doc", "docx", "pdf"].includes(ext) ||
+      !Buffer.isBuffer(task) ||
+      !task.length
+    )
       throw new BadRequestException("Выберите Word или PDF");
-    return documentTest(this.db, this.openRouter, cabinetId, body, ext);
+    return documentTest(
+      this.db,
+      this.openRouter,
+      cabinetId,
+      task,
+      ext,
+      answer ? { path: answer.originalname, body: answer.buffer } : undefined,
+    );
   }
 
   @Post("ai/test-drafts")

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { planArchive, answerFor } from "../dist/learning/archive-plan.js";
-import { keyedTest } from "../dist/learning/keyed-test.js";
+import { keyedTest, applyKey } from "../dist/learning/keyed-test.js";
 import { OpenRouter } from "../dist/learning/openrouter.js";
 import { zip } from "./zip-helper.mjs";
 
@@ -31,6 +31,33 @@ test("presentation is a material and an answer file stays hidden", async () => {
     true,
   );
   assert.equal(answerFor(a.path, a.keys, [a.path]), a.keys[0]);
+});
+
+test("questions on the same unnumbered page only receive their own diagrams", async () => {
+  const crops = [
+    [1, 10, 80, 400, 200],
+    [1, 10, 520, 400, 700],
+  ];
+  const ai = completion(
+    crops.map((box, i) => ({
+      type: "numeric",
+      target: i,
+      tolerance: 0,
+      text: "Задача " + (i + 1),
+      sourcePage: 1,
+      sourceTask: 0,
+      figure: [box, box],
+    })),
+  );
+  const result = await ai.importPages(
+    ["page"],
+    [],
+    [{ task: 0, page: 1, box: [0, 50, 520, 790] }],
+  );
+  assert.deepEqual(
+    result.figures,
+    crops.map((crop) => [crop]),
+  );
 });
 
 test("do not guess when a key could apply to two tests", () => {
@@ -68,7 +95,7 @@ test("validation reports one-based question number and reason", async () => {
             questions: [
               {
                 type: "single_choice",
-                text: "?",
+                text: "",
                 options: ["x", "y"],
                 correct: [3],
               },
@@ -78,19 +105,117 @@ test("validation reports one-based question number and reason", async () => {
       },
     ],
   });
-  await assert.rejects(ai.importPages([]), /Вопрос 1.*индексы/);
+  await assert.rejects(ai.importPages([]), /Вопрос 1.*условие/);
 });
 
-test("numbered work without keys requests all answers and refuses incomplete results", async () => {
+function completion(questions) {
   const ai = new OpenRouter();
-  const tasks = [{ number: 1, text: "Задание 1. Вопрос" }];
   ai.complete = async () => ({
-    choices: [{ message: { content: '{"1":"Эталон"}' } }],
+    choices: [{ message: { content: JSON.stringify({ questions }) } }],
   });
-  assert.equal(
-    (await ai.solveNumbered(tasks, [])).keyText,
-    "Задание 1. Эталон",
+  return ai;
+}
+
+test("unrecognized, missing and malformed tasks keep original conditions, figures and manual review", async () => {
+  const tasks = [1, 2, 3].map((number) => ({
+    number,
+    text: "Задание " + number + ". Условие",
+  }));
+  const ai = completion([
+    {
+      sourceTask: 1,
+      type: "unsupported",
+      text: "Неизвестное задание",
+      sourcePage: 1,
+    },
+    {
+      sourceTask: 3,
+      type: "matching",
+      text: "Неполная пара",
+      sourcePage: 1,
+      left: ["x", "y"],
+      options: ["A", "B"],
+      matches: ["B", "C"],
+    },
+  ]);
+  const result = await ai.importPages(
+    ["image"],
+    [],
+    [{ task: 2, page: 1, box: [10, 10, 200, 200] }],
+    "",
+    tasks,
   );
-  ai.complete = async () => ({ choices: [{ message: { content: "{}" } }] });
-  await assert.rejects(ai.solveNumbered(tasks, []), /№ 1/);
+  assert.deepEqual(
+    result.draft.questions.map((q) => q.type),
+    Array(3).fill("file_answer"),
+  );
+  assert.deepEqual(
+    result.draft.questions.map((q) => q.text),
+    tasks.map((t) => t.text),
+  );
+  assert.deepEqual(result.figures, [[], [[1, 10, 10, 200, 200]], []]);
+});
+
+test("normalizes source formats, preserves unlabeled questions and rejects crops from answer pages", async () => {
+  const ai = completion([
+    {
+      sourceTask: 1,
+      sourcePage: 1,
+      type: "short_answer",
+      text: "Сколько?",
+      correct: ["2,5"],
+    },
+    {
+      sourceTask: 2,
+      sourcePage: 1,
+      type: "short_answer",
+      text: "Столица — ___",
+      correct: ["Москва"],
+    },
+    {
+      sourceTask: 0,
+      sourcePage: 1,
+      type: "matching",
+      text: "Пары",
+      left: ["масса", "вес"],
+      options: ["Н", "кг"],
+      matches: ["кг", "Н"],
+      figure: [
+        [1, 10, 10, 500, 500],
+        [2, 10, 10, 500, 500],
+      ],
+    },
+  ]);
+  const result = await ai.importPages(["image"], ["key"], [], "", [
+    { number: 1, text: "Впишите число" },
+    { number: 2, text: "Вставьте слово" },
+  ]);
+  const [numeric, blank, matching] = result.draft.questions;
+  assert.equal(numeric.type, "numeric");
+  assert.equal(numeric.target, 2.5);
+  assert.equal(blank.type, "fill_blank");
+  assert.deepEqual(blank.options, []);
+  assert.deepEqual(matching.correct, [1, 0]);
+  assert.deepEqual(result.figures, [[], [], [[1, 10, 10, 500, 500]]]);
+});
+
+test("applies explicit matching keys by original labels even after options are reordered", () => {
+  const q = {
+    type: "matching",
+    text: "Соответствие",
+    left: ["Длина", "Время", "Масса"],
+    options: ["Килограмм", "Секунда", "Метр"],
+    correct: [0, 1, 2],
+  };
+  const source =
+    "А. Длина  Б. Время  В. Масса | 1. Секунда 2. Килограмм 3. Метр";
+  assert.deepEqual(
+    applyKey(q, source, "А — 3, Б — 1, В — 2").correct,
+    [2, 1, 0],
+  );
+  assert.deepEqual(applyKey(q, source, "А — 3, Б — 1"), q);
+  assert.equal(
+    applyKey({ type: "numeric", target: 52 }, "", "Ответ: 25,2").target,
+    25.2,
+  );
 });

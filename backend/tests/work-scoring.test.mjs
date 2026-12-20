@@ -26,6 +26,55 @@ test("scores choice indices order-independently and normalizes short answers", (
   });
 });
 
+test("structured answers support draft gaps, exact grading and strict shape checks", () => {
+  const tasks = [
+    {
+      type: "fill_blank",
+      text: "___ и ___",
+      options: ["кот", "кит"],
+      correct: ["кот", "кит"],
+    },
+    { type: "true_false", statements: ["a", "b", "c"], correct: [1, 0, 1] },
+    {
+      type: "table",
+      headers: ["A", "B"],
+      rows: [
+        ["x", ""],
+        ["", "y"],
+      ],
+      correct: ["1.2", "Ёж"],
+    },
+    {
+      type: "matching",
+      left: ["a", "b"],
+      options: ["x", "y"],
+      correct: [0, 0],
+    },
+    { type: "file_answer", text: "Фото решения" },
+  ];
+  const complete = [["кот", "кит"], [1, 0, 1], ["1,2", " еж "], [0, 0], null];
+  assert.deepEqual(gradeWork(tasks, readAnswers(tasks, complete)).points, [
+    1,
+    1,
+    1,
+    1,
+    null,
+  ]);
+  const partial = [["кот", ""], [1, -1, 1], ["", ""], [0, -1], null];
+  assert.deepEqual(gradeWork(tasks, readAnswers(tasks, partial)).points, [
+    0,
+    0,
+    0,
+    0,
+    null,
+  ]);
+  [["кот", "лев"], [1, 0, 2], ["1,2"], [2, 0], "имя файла"].forEach(
+    (invalid, i) => {
+      assert.equal(readAnswers(tasks, complete.with(i, invalid)), null);
+    },
+  );
+});
+
 test("validates answers against the issued question snapshot", () => {
   assert.equal(readAnswers(questions, [[2], [0, 2], "Артём"]), null);
   assert.equal(readAnswers(questions, [[1], [2, 2], "Артём"]), null);

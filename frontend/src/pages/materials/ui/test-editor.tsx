@@ -12,6 +12,9 @@ import {
 import { api } from "@/shared/api/http";
 import {
   Image,
+  Anchor,
+  Breadcrumbs,
+  FileInput,
   FileButton,
   ActionIcon,
   Alert,
@@ -38,7 +41,8 @@ import { Link, useParams } from "react-router";
 import { ApiError } from "@/shared/api/http";
 import { AssetIcon } from "@/shared/ui/asset-icon";
 import { courseQuery, promptsQuery } from "@/entities/course";
-import { questionKinds } from "@/entities/work";
+import { StructuredFields } from "./structured-fields";
+import { questionKinds, structured } from "@/entities/work";
 import type { Question, QuestionType } from "@/entities/work";
 import { planQuery } from "@/entities/session";
 import { saveTest, testImport, testQuery, testsQuery } from "../api/tests";
@@ -55,12 +59,38 @@ const blank = (): Question => ({
 });
 
 function changeKind(type: QuestionType, text: string): Question {
+  if (type === "table")
+    return {
+      type,
+      text,
+      headers: ["", ""],
+      rows: [
+        [" ", ""],
+        [" ", ""],
+      ],
+      correct: ["", ""],
+    };
+  if (type === "true_false")
+    return { type, text, statements: ["", ""], correct: [-1, -1] };
+  if (type === "fill_blank")
+    return {
+      type,
+      text: text.includes("___") ? text : text + " ___",
+      options: [],
+      correct: [""],
+    };
   if (type === "numeric") return { type, text, target: 0, tolerance: 0 };
-  if (type === "long_answer" || type === "file_answer")
-    return { type, text, reference: "", rubric: "" };
+  if (type === "file_answer")
+    return {
+      type,
+      text,
+      reference: "Полное решение задания на фотографии.",
+      rubric: "Проверьте ход решения, обоснование и итоговый ответ.",
+    };
+  if (type === "long_answer") return { type, text, reference: "", rubric: "" };
   if (type === "short_answer") return { type, text, correct: [""] };
   if (type === "matching")
-    return { type, text, left: ["", ""], options: ["", ""], correct: [0, 1] };
+    return { type, text, left: ["", ""], options: ["", ""], correct: [-1, -1] };
   return {
     type,
     text,
@@ -76,11 +106,14 @@ function ExtendedFields({
   question: Question;
   update: (question: Question) => void;
 }) {
+  if (structured(question))
+    return <StructuredFields question={question} update={update} />;
   if (question.type === "numeric")
     return (
       <Group grow>
         <NumberInput
           label="Правильное число"
+          placeholder="Введите число"
           value={question.target ?? ""}
           onChange={(value) =>
             update({
@@ -91,6 +124,7 @@ function ExtendedFields({
         />
         <NumberInput
           label="Абсолютная погрешность"
+          placeholder="0"
           min={0}
           value={question.tolerance ?? ""}
           onChange={(value) =>
@@ -107,6 +141,7 @@ function ExtendedFields({
       <>
         <Textarea
           label="Эталон ответа"
+          placeholder="Укажите ожидаемое решение"
           maxLength={12_000}
           value={question.reference ?? ""}
           onChange={(event) =>
@@ -115,6 +150,7 @@ function ExtendedFields({
         />
         <Textarea
           label="Критерии ручной проверки"
+          placeholder="За что начислять баллы"
           maxLength={4000}
           value={question.rubric ?? ""}
           onChange={(event) =>
@@ -125,18 +161,9 @@ function ExtendedFields({
     );
   return (
     <>
-      {question.type === "matching" && (
-        <Textarea
-          label="Левый столбец"
-          description="По одному элементу на строку"
-          value={question.left?.join("\n") ?? ""}
-          onChange={(event) =>
-            update({ ...question, left: event.currentTarget.value.split("\n") })
-          }
-        />
-      )}
       <Textarea
-        label={question.type === "matching" ? "Правый столбец" : "Элементы"}
+        label="Элементы"
+        placeholder="По одному элементу на строку"
         description="По одному элементу на строку"
         value={question.options?.join("\n") ?? ""}
         onChange={(event) =>
@@ -149,6 +176,7 @@ function ExtendedFields({
       <TextInput
         key={question.type}
         label="Порядок правильных вариантов"
+        placeholder="Например, 2, 3, 1"
         description="Номера строк, начиная с 1, через запятую"
         defaultValue={(question.correct as number[] | undefined)
           ?.map((value) => value + 1)
@@ -177,18 +205,32 @@ function ImportDraft({
 }) {
   const [step, setStep] = useState<"json" | "ai" | "prompt">("json");
   const [file, setFile] = useState<File | null>(null);
+  const [answer, setAnswer] = useState<File | null>(null);
   const ai = step === "ai";
   const notify = useActionNotification();
   const prompts = useQuery(promptsQuery);
   const run = useMutation({
     mutationFn: async (source: File) => {
-      if (ai)
+      if (ai) {
+        const data = new FormData();
+        data.append("task", source);
+        if (answer) {
+          if (
+            !answer.size ||
+            answer.size > 20_971_520 ||
+            !/\.(pdf|docx?|txt|md|png|jpe?g)$/i.test(answer.name)
+          )
+            throw new Error(
+              "Выберите непустой файл ответов Word, PDF, TXT, MD, PNG или JPEG до 20 МБ",
+            );
+          data.append("answer", answer);
+        }
         return api<{ questions: Question[] }>(
           "learning/ai/document/" + source.name.split(".").pop()?.toLowerCase(),
           "POST",
-          source,
-          "application/octet-stream",
+          data,
         );
+      }
       let input: unknown;
       try {
         input = JSON.parse(await source.text());
@@ -207,6 +249,7 @@ function ImportDraft({
   function choose(source: File | null) {
     if (!source || run.isPending) return;
     if (
+      !source.size ||
       !(ai ? /\.(docx?|pdf)$/i : /\.json$/i).test(source.name) ||
       source.size > (ai ? 20_971_520 : 2_000_000)
     ) {
@@ -218,9 +261,10 @@ function ImportDraft({
     }
     run.reset();
     setFile(source);
-    run.mutate(source);
+    if (!ai) run.mutate(source);
   }
   function back() {
+    setAnswer(null);
     setFile(null);
     setStep("json");
     run.reset();
@@ -288,7 +332,7 @@ function ImportDraft({
           <>
             <Text c="dimmed" size="sm">
               {ai
-                ? "ИИ извлечёт вопросы, ответы и иллюстрации. Вопросы добавятся к текущим, и тест сразу сохранится. До 12 страниц. При выборе файла документ сразу отправится в OpenRouter."
+                ? "ИИ извлечёт вопросы, ответы и иллюстрации. Вопросы добавятся к текущим, и тест сразу сохранится. Проверьте ключи и рисунки после импорта. До 20 МБ на файл. При запуске импорта документы могут быть отправлены в OpenRouter."
                 : "Вопросы из JSON добавятся к текущим, и тест сразу сохранится. Для Word или PDF выберите импорт с ИИ."}
             </Text>
             {!ai && (
@@ -369,6 +413,17 @@ function ImportDraft({
                 )}
               </FileButton>
             </Stack>
+            {ai && (
+              <FileInput
+                label="Ответы (необязательно)"
+                placeholder="Выберите Word, PDF, TXT, MD, PNG или JPEG"
+                clearable
+                accept=".pdf,.doc,.docx,.txt,.md,.png,.jpg,.jpeg"
+                value={answer}
+                onChange={setAnswer}
+                disabled={run.isPending}
+              />
+            )}
             {run.error && <EditorError error={run.error} />}
             <Group justify="end">
               <Button
@@ -383,7 +438,16 @@ function ImportDraft({
                   Создаём и сохраняем тест…
                 </Text>
               )}
-              {run.isError && file && (
+              {ai && (
+                <Button
+                  disabled={!file}
+                  loading={run.isPending}
+                  onClick={() => file && run.mutate(file)}
+                >
+                  Импортировать
+                </Button>
+              )}
+              {!ai && run.isError && file && (
                 <Button onClick={() => run.mutate(file)}>
                   Повторить импорт
                 </Button>
@@ -424,23 +488,36 @@ export function TestEditorPage() {
   const course = useQuery(courseQuery(courseId));
   return (
     <Stack gap={16}>
-      <Button
-        component={Link}
-        to={
-          "/materials/courses/" +
-          courseId +
-          (draft.data?.isHomework ? "" : "?tab=tests")
-        }
-        variant="subtle"
-        size="compact-sm"
-        h={30}
-        px={0}
-        w="fit-content"
-        leftSection={<AssetIcon name="chevron-left" />}
-      >
-        {course.data?.title ?? "Курс"} /{" "}
-        {draft.data?.isHomework ? "Содержание" : "Пробники"}
-      </Button>
+      <Breadcrumbs separator="/" styles={{ root: { flexWrap: "wrap" } }}>
+        <Anchor component={Link} to="/materials" c="inherit" size="sm">
+          Все курсы
+        </Anchor>
+        <Anchor
+          component={Link}
+          to={"/materials/courses/" + courseId}
+          c="inherit"
+          size="sm"
+        >
+          {course.data?.title ?? "Курс"}
+        </Anchor>
+        {draft.data && (
+          <Anchor
+            component={Link}
+            to={
+              "/materials/courses/" +
+              courseId +
+              (draft.data.isHomework ? "" : "?tab=tests")
+            }
+            c="inherit"
+            size="sm"
+          >
+            {draft.data.isHomework ? "Содержание" : "Пробники"}
+          </Anchor>
+        )}
+        <Text size="sm" c="dimmed" aria-current="page">
+          {draft.data?.title}
+        </Text>
+      </Breadcrumbs>
       <CourseLoadState
         pending={draft.isPending}
         error={draft.error}
@@ -459,6 +536,7 @@ function Editor({ initial }: { initial: CourseTest }) {
   const course = useQuery(courseQuery(initial.courseId));
   const [draft, setDraft] = useState(initial);
   const [selected, setSelected] = useState(0);
+  const [uploading, setUploading] = useState<number>();
   const [dialog, setDialog] = useState<"import">();
   const notify = useActionNotification();
   const plan = useQuery(planQuery);
@@ -524,7 +602,7 @@ function Editor({ initial }: { initial: CourseTest }) {
         <Button
           onClick={() => save.mutate(draft)}
           loading={save.isPending}
-          disabled={!draft.questions.length}
+          disabled={!draft.questions.length || uploading !== undefined}
         >
           Сохранить тест
         </Button>
@@ -560,7 +638,7 @@ function Editor({ initial }: { initial: CourseTest }) {
           />
           <Button
             variant="light"
-            disabled={save.isPending}
+            disabled={save.isPending || uploading !== undefined}
             onClick={() => setDialog("import")}
             leftSection={<IconBraces size={18} />}
           >
@@ -571,7 +649,7 @@ function Editor({ initial }: { initial: CourseTest }) {
               <Button
                 bg="var(--element-accent)"
                 c="black"
-                disabled={!course.data}
+                disabled={!course.data || uploading !== undefined}
                 onClick={() => setAssistant(true)}
                 leftSection={<IconSparkles size={18} />}
               >
@@ -645,10 +723,15 @@ function Editor({ initial }: { initial: CourseTest }) {
                 <Title order={2}>Вопрос {selected + 1}</Title>
                 <Select
                   aria-label="Тип вопроса"
-                  data={Object.entries(kinds).map(([value, label]) => ({
-                    value,
-                    label,
-                  }))}
+                  data={Object.entries(kinds)
+                    .filter(
+                      ([k]) =>
+                        k !== "long_answer" || question.type === "long_answer",
+                    )
+                    .map(([value, label]) => ({
+                      value,
+                      label,
+                    }))}
                   value={question.type}
                   allowDeselect={false}
                   onChange={(value) => {
@@ -664,7 +747,8 @@ function Editor({ initial }: { initial: CourseTest }) {
               <FileButton
                 accept="image/png,image/jpeg,image/webp"
                 onChange={async (file) => {
-                  if (!file) return;
+                  if (!file || uploading !== undefined) return;
+                  setUploading(selected);
                   try {
                     const bitmap = await createImageBitmap(file);
                     const scale = Math.min(
@@ -696,8 +780,18 @@ function Editor({ initial }: { initial: CourseTest }) {
                     );
                     setDraft((previous) => ({
                       ...previous,
-                      questions: previous.questions.map((item) =>
-                        item === question ? { ...item, imageId } : item,
+                      questions: previous.questions.map((item, index) =>
+                        index === selected
+                          ? item.imageId
+                            ? {
+                                ...item,
+                                extraImages: [
+                                  ...(item.extraImages ?? []),
+                                  imageId,
+                                ],
+                              }
+                            : { ...item, imageId }
+                          : item,
                       ),
                     }));
                   } catch {
@@ -705,12 +799,26 @@ function Editor({ initial }: { initial: CourseTest }) {
                       "Не удалось добавить рисунок. Выберите изображение меньшего размера",
                       "error",
                     );
+                  } finally {
+                    setUploading(undefined);
                   }
                 }}
               >
                 {(props) => (
-                  <Button {...props} variant="light" w="fit-content">
-                    {question.imageId ? "Заменить рисунок" : "Добавить рисунок"}
+                  <Button
+                    {...props}
+                    variant="light"
+                    w="fit-content"
+                    disabled={
+                      uploading !== undefined ||
+                      save.isPending ||
+                      (question.extraImages?.length ?? 0) >= 9
+                    }
+                    loading={uploading === selected}
+                  >
+                    {question.imageId
+                      ? "Добавить ещё рисунок"
+                      : "Добавить рисунок"}
                   </Button>
                 )}
               </FileButton>
@@ -743,6 +851,11 @@ function Editor({ initial }: { initial: CourseTest }) {
                 ))}
               <Textarea
                 label="Текст вопроса"
+                placeholder={
+                  question.type === "fill_blank"
+                    ? "Обозначьте пропуски тремя подчёркиваниями ___"
+                    : "Введите условие задания"
+                }
                 value={question.text}
                 onChange={(event) =>
                   update({ ...question, text: event.currentTarget.value })
@@ -763,9 +876,14 @@ function Editor({ initial }: { initial: CourseTest }) {
                       update({ ...question, maxScore: value });
                   }}
                 />
-                {["multiple_choice", "matching", "sequence"].includes(
-                  question.type,
-                ) && (
+                {[
+                  "multiple_choice",
+                  "matching",
+                  "sequence",
+                  "fill_blank",
+                  "table",
+                  "true_false",
+                ].includes(question.type) && (
                   <Select
                     label="Схема начисления"
                     allowDeselect={false}
@@ -916,6 +1034,7 @@ function Editor({ initial }: { initial: CourseTest }) {
                 <Button
                   variant="subtle"
                   color="red"
+                  disabled={uploading !== undefined}
                   onClick={() => {
                     change({
                       questions: draft.questions.filter(
@@ -936,7 +1055,9 @@ function Editor({ initial }: { initial: CourseTest }) {
             </Stack>
           ) : (
             <Text c="dimmed">
-              Добавьте вопрос вручную или импортируйте JSON.
+              {plan.data?.aiAgentAvailable
+                ? "Добавьте вопрос или импортируйте тест из Word, PDF или JSON."
+                : "Добавьте вопрос или импортируйте тест из JSON."}
             </Text>
           )}
         </Paper>

@@ -1,6 +1,56 @@
 import type { Picture } from "./bucket.js";
 import { validateTestDraft, type DraftQuestion } from "./import-contracts.js";
 
+export function photoQuestion(text: string, reference?: string): DraftQuestion {
+  return {
+    type: "file_answer",
+    text,
+    reference: reference?.trim() || "Полное решение задания на фотографии.",
+    rubric: "Проверьте ход решения, обоснование и итоговый ответ.",
+  };
+}
+
+// Only override a model answer when a single numbered key can be mapped
+// unambiguously to this question. In particular, options can be reordered.
+export function applyKey(
+  question: DraftQuestion,
+  source: string,
+  reference: string,
+): DraftQuestion {
+  if (question.type === "file_answer") return { ...question, reference };
+  const key = reference.trim().replace(/^ответ\s*:\s*/iu, "");
+  if (question.type === "numeric" && /^[+-]?\d+(?:[,.]\d+)?$/u.test(key)) {
+    const target = Number(key.replace(",", "."));
+    if (Number.isFinite(target)) return { ...question, target };
+  }
+  if (question.type === "matching") {
+    const pairs = key
+      .toUpperCase()
+      .split(/\s*[,;]\s*/u)
+      .map((s) => /^([А-ЯЁ])\s*[-–—:]\s*(\d+)$/u.exec(s));
+    if (pairs.length !== question.left.length || pairs.some((p) => !p))
+      return question;
+    const normalized = source
+      .toUpperCase()
+      .replace(/(?:^|\s)([А-ЯЁ]|\d+)[.)]\s*/gu, " $1 ")
+      .replace(/\s+/gu, " ");
+    const hasLabel = (label: string, value: string) =>
+      (" " + normalized).includes(
+        " " + label + " " + value.trim().toUpperCase().replace(/\s+/gu, " "),
+      );
+    const correct = question.left.map((value) => {
+      const candidates = pairs.filter((pair) => hasLabel(pair![1], value));
+      if (candidates.length !== 1) return -1;
+      const matches = question.options.flatMap((option, i) =>
+        hasLabel(candidates[0]![2], option) ? [i] : [],
+      );
+      return matches.length === 1 ? matches[0] : -1;
+    });
+    if (correct.every((n) => n >= 0)) return { ...question, correct };
+  }
+  return question;
+}
+
 export function numberedTasks(text: string) {
   const headings = [
     ...text.matchAll(
@@ -76,6 +126,7 @@ export function keyedTest(text: string, key: string, pictures: Picture[]) {
   if (anchors.length !== tasks.length) return;
   const questions: DraftQuestion[] = [];
   const figures: number[][][] = [];
+  const sources: number[] = [];
   for (const [i, task] of tasks.entries()) {
     const reference = key
       .slice(anchors[i].index! + anchors[i][0].length, anchors[i + 1]?.index)
@@ -86,19 +137,15 @@ export function keyedTest(text: string, key: string, pictures: Picture[]) {
       .map((p) => [p.page, ...p.box]);
     const split = !boxes.length && choices(task.text, reference);
     if (split) {
+      sources.push(...split.map(() => task.number));
       questions.push(...split);
       figures.push(...split.map(() => []));
     } else {
-      questions.push({
-        type: "long_answer",
-        text: task.text,
-        reference,
-        rubric:
-          "Сверьте каждый пункт с эталоном из файла ответов. Учитывайте равнозначные формулировки.",
-      });
+      sources.push(task.number);
+      questions.push(photoQuestion(task.text, reference));
       figures.push(boxes);
     }
   }
   const draft = validateTestDraft({ questions }).value;
-  if (draft) return { draft, figures };
+  if (draft) return { draft, figures, sources };
 }

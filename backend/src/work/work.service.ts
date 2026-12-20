@@ -104,6 +104,12 @@ function detail(delivery: Delivery, tutor: boolean) {
               extraImages: question.extraImages,
               maxScore: question.maxScore,
               ...("options" in question ? { options: question.options } : {}),
+              ...("headers" in question
+                ? { headers: question.headers, rows: question.rows }
+                : {}),
+              ...("statements" in question
+                ? { statements: question.statements }
+                : {}),
               ...("left" in question ? { left: question.left } : {}),
             };
           }),

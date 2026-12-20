@@ -1,1 +1,1 @@
-export { WorkAttachments } from "./ui/work-attachments";
+export { WorkAttachments, attachmentQuery } from "./ui/work-attachments";

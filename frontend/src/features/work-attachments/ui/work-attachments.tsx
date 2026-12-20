@@ -11,7 +11,12 @@ import {
   Stack,
   Text,
 } from "@mantine/core";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "@/shared/api/http";
 
@@ -68,6 +73,15 @@ function Preview({
   );
 }
 
+export function attachmentQuery(deliveryId: string, teacher = false) {
+  const path = `work/${teacher ? "deliveries" : "student"}/${deliveryId}/files`;
+  return queryOptions({
+    queryKey: ["work-files", path] as const,
+    queryFn: () => api<Attachment[]>(path),
+    retry: false,
+  });
+}
+
 export function WorkAttachments({
   deliveryId,
   position,
@@ -82,18 +96,18 @@ export function WorkAttachments({
   onBusy?: (busy: boolean) => void;
 }) {
   const client = useQueryClient();
-  const path = `work/${teacher ? "deliveries" : "student"}/${deliveryId}/files`;
-  const key = ["work-files", path];
-  const [pending, setPending] = useState<File[]>([]);
+  const options = attachmentQuery(deliveryId, teacher);
+  const key = options.queryKey;
+  const path = key[1];
+  const [picker, setPicker] = useState(0);
   const [preview, setPreview] = useState<Attachment>();
-  const query = useQuery({
-    queryKey: key,
-    queryFn: () => api<Attachment[]>(path),
-    retry: false,
-  });
+  const query = useQuery(options);
   const found = (query.data ?? []).filter((file) => file.position === position);
   const upload = useMutation({
     mutationFn: async (files: File[]) => {
+      setPicker((n) => n + 1);
+      if (files.length + found.length > 10)
+        throw new Error("К одному вопросу можно приложить до 10 файлов");
       for (const file of files) {
         if (file.size > 15 * 1024 * 1024)
           throw new Error("Файл больше 15 МБ: " + file.name);
@@ -107,7 +121,6 @@ export function WorkAttachments({
           file,
           "application/octet-stream",
         );
-        setPending((items) => items.filter((item) => item !== file));
       }
     },
     onMutate: () => onBusy?.(true),
@@ -171,28 +184,27 @@ export function WorkAttachments({
         </Paper>
       ))}
       {editable && (
-        <Group align="flex-end">
+        <Stack gap={6}>
           <FileInput
             flex={1}
             multiple
-            label="Фото или PDF"
-            description="До 10 файлов, каждый до 15 МБ"
+            key={picker}
+            label="Прикрепите решение"
+            placeholder="Выберите фото или PDF"
+            description="До 10 файлов по 15 МБ. Загрузка начнётся после выбора."
             accept={accept}
-            value={pending}
-            onChange={setPending}
-            clearable
+            value={[]}
+            onChange={(files) => {
+              if (files.length && !busy) upload.mutate(files);
+            }}
             disabled={busy || query.isPending || found.length >= 10}
           />
-          <Button
-            loading={upload.isPending}
-            disabled={
-              busy || !pending.length || pending.length + found.length > 10
-            }
-            onClick={() => upload.mutate(pending)}
-          >
-            Загрузить
-          </Button>
-        </Group>
+          {upload.isPending && (
+            <Text size="sm" role="status">
+              Загружаем решение…
+            </Text>
+          )}
+        </Stack>
       )}
       {preview && (
         <Preview

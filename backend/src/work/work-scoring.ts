@@ -1,6 +1,6 @@
 import type { DraftQuestion } from "../learning/import-contracts.ts";
 
-export type Answer = number[] | string | null;
+export type Answer = number[] | string[] | string | null;
 
 export function readAnswers(
   questions: DraftQuestion[],
@@ -12,7 +12,29 @@ export function readAnswers(
     const answer: unknown = input[index];
     if (answer === null) answers.push(null);
     else if (question.type === "file_answer") return null;
-    else if (
+    else if (question.type === "fill_blank" || question.type === "table") {
+      const bank = question.type === "fill_blank" ? question.options : [];
+      if (
+        !Array.isArray(answer) ||
+        answer.length !== question.correct.length ||
+        !answer.every(
+          (s) =>
+            typeof s === "string" &&
+            s.length <= 800 &&
+            (!s || !bank.length || bank.includes(s)),
+        )
+      )
+        return null;
+      answers.push(answer);
+    } else if (question.type === "true_false") {
+      if (
+        !Array.isArray(answer) ||
+        answer.length !== question.statements.length ||
+        !answer.every((n) => n === 0 || n === 1 || n === -1)
+      )
+        return null;
+      answers.push(answer);
+    } else if (
       question.type === "short_answer" ||
       question.type === "long_answer" ||
       question.type === "numeric"
@@ -46,7 +68,11 @@ export function readAnswers(
       )
         return null;
       const chosen = answer.filter((key) => key >= 0);
-      if (new Set(chosen).size !== chosen.length) return null;
+      if (
+        question.type !== "matching" &&
+        new Set(chosen).size !== chosen.length
+      )
+        return null;
       answers.push(answer as number[]);
     }
   }
@@ -105,10 +131,20 @@ export function gradeWork(questions: DraftQuestion[], answers: Answer[]) {
     }
     if (!Array.isArray(answer)) return 0;
     const ordered =
-      question.type === "matching" || question.type === "sequence";
-    const hits = question.correct.filter((key, position) =>
-      ordered ? answer[position] === key : answer.includes(key),
-    ).length;
+      question.type !== "single_choice" && question.type !== "multiple_choice";
+    const hits = question.correct.filter((key, position) => {
+      if (typeof key === "string") {
+        const value = answer[position];
+        return (
+          typeof value === "string" &&
+          !!normalized(value) &&
+          normalized(value) === normalized(key)
+        );
+      }
+      return ordered
+        ? answer[position] === key
+        : answer.some((value) => value === key);
+    }).length;
     const misses = question.correct.length - hits;
     const errors = ordered ? misses : misses + answer.length - hits;
     if (question.scoring === "per_item") return Math.min(maximum, hits);

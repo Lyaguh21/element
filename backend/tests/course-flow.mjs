@@ -9,7 +9,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { CoursesService } from "../dist/learning/courses.service.js";
 import { CourseSharingController } from "../dist/learning/course-sharing.controller.js";
 import { CourseTestsController } from "../dist/learning/course-tests.controller.js";
-import { renderDocument } from "../dist/learning/bucket.js";
+import { WorkService } from "../dist/work/work.service.js";
+import { WorkFilesController } from "../dist/work/work-files.controller.js";
+import { OpenRouter } from "../dist/learning/openrouter.js";
+import { readObject, renderDocument } from "../dist/learning/bucket.js";
 
 assert(
   !process.env.S3_ENDPOINT &&
@@ -342,9 +345,19 @@ try {
         (await tests.get(req, id, retried.homeworkId)).questions.length,
         1,
       );
+      await checkLessonTest({
+        local,
+        auth,
+        cabinetId,
+        id,
+        docx,
+        meta,
+        sharing,
+        req,
+      });
       throw rollback;
     },
-    { timeout: 30000 },
+    { timeout: 60000 },
   );
 } catch (error) {
   if (error !== rollback) throw error;
@@ -396,3 +409,173 @@ const crop = await fetch("http://127.0.0.1:9071/crop/0/0/500/500", {
 });
 assert.equal(crop.status, 200);
 console.log("Course flow, two pages and crop OK");
+
+async function checkLessonTest({
+  local,
+  auth,
+  cabinetId,
+  id,
+  docx,
+  meta,
+  sharing,
+  req,
+}) {
+  // Single-file upload from the lesson, including a nonstandard key filename.
+  // Replay only the network response. The renderer, importer, storage,
+  // teacher/student controllers and grading all run against local services.
+  const router = new OpenRouter();
+  router.complete = async (name, _, __, payload) => {
+    assert.equal(name, "element_document");
+    assert.equal(payload.keyText, "Проверочный ключ");
+    const questions = [
+      {
+        type: "single_choice",
+        text: "Простое число",
+        options: ["4", "5"],
+        correct: [1],
+      },
+      {
+        type: "multiple_choice",
+        text: "Чётные",
+        options: ["2", "3", "4"],
+        correct: [0, 2],
+      },
+      {
+        type: "matching",
+        text: "Величины",
+        left: ["Время", "Масса"],
+        options: ["кг", "с"],
+        matches: ["с", "кг"],
+      },
+      {
+        type: "sequence",
+        text: "По возрастанию",
+        options: ["2", "1"],
+        correct: [1, 0],
+      },
+      { type: "numeric", text: "2+2", target: 4, tolerance: 0 },
+      {
+        type: "fill_blank",
+        text: "___ стороны",
+        options: ["три", "пять"],
+        correct: ["три"],
+      },
+      {
+        type: "fill_blank",
+        text: "Столица России — ___",
+        options: [],
+        correct: ["Москва"],
+      },
+      { type: "short_answer", text: "Результат сложения", correct: ["сумма"] },
+      {
+        type: "true_false",
+        text: "Верные неравенства",
+        statements: ["2<3", "4<3"],
+        correct: [1, 0],
+      },
+      {
+        type: "table",
+        text: "Квадраты",
+        headers: ["Число", "Квадрат"],
+        rows: [
+          ["3", ""],
+          ["4", ""],
+        ],
+        correct: ["9", "16"],
+      },
+      {
+        type: "file_answer",
+        text: "Приложите решение",
+        reference: "Решение",
+        rubric: "Ход решения",
+        figure: [[1, 0, 0, 500, 500]],
+      },
+    ].map((q) => ({ sourcePage: 1, sourceTask: 0, figure: [], ...q }));
+    return {
+      choices: [{ message: { content: JSON.stringify({ questions }) } }],
+    };
+  };
+  const service = new CoursesService(local, router);
+  const taskFile = await service.upload(cabinetId, id, "ДЗ.docx", docx);
+  const keyFile = await service.upload(
+    cabinetId,
+    id,
+    "Проверка.txt",
+    Buffer.from("Проверочный ключ"),
+  );
+  const edit = await service.get(cabinetId, id);
+  const sectionIndex = edit.outline.sections.length - 1;
+  edit.outline.sections[sectionIndex].children[0].children[0].materials.push(
+    { type: "file", title: "Документ", path: taskFile.path, hidden: true },
+    { type: "file", title: "Ответы", path: keyFile.path, hidden: true },
+  );
+  const saved = await service.update(
+    cabinetId,
+    id,
+    edit.version,
+    meta,
+    edit.outline,
+  );
+  const { homeworkId } = await service.createHomework(
+    cabinetId,
+    id,
+    saved.version,
+    [sectionIndex, 0, 0],
+    taskFile.path,
+    keyFile.path,
+  );
+  const view = (await sharing.detail(req, id)).outline.sections[sectionIndex]
+    .children[0].children[0];
+  assert.equal(view.materials.length, 0);
+  assert(view.works.some((w) => w.id === homeworkId));
+  const work = await sharing.homework(req, id, homeworkId);
+  const ws = new WorkService(local, router);
+  const account = auth.authenticate();
+  const initial = await ws.start(account, work.id);
+  assert.equal(initial.questions.length, 11);
+  for (const q of initial.questions) {
+    for (const key of ["correct", "reference", "target", "rubric", "matches"])
+      assert(!(key in q));
+  }
+  const imageId = initial.questions[10].imageId;
+  const learning = new LearningController(auth, local, router);
+  await learning.figure(req, imageId);
+  const png = await readObject("figures/" + cabinetId + "/" + imageId);
+  const files = new WorkFilesController(auth, local);
+  await files.upload(req, work.id, png, "answer.png", "10");
+  assert.equal((await files.studentList(req, work.id)).length, 1);
+  const answers = [
+    [1],
+    [0, 2],
+    [1, 0],
+    [1, 0],
+    "4",
+    ["три"],
+    ["Москва"],
+    "сумма",
+    [1, 0],
+    ["9", "16"],
+    null,
+  ];
+  const draft = await ws.studentSave(
+    account,
+    work.id,
+    { version: initial.version, answers },
+    false,
+  );
+  assert.deepEqual((await ws.studentDetail(account, work.id)).answers, answers);
+  const done = await ws.studentSave(
+    account,
+    work.id,
+    { version: draft.version, answers },
+    true,
+  );
+  assert.deepEqual(done.points, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, null]);
+  assert.equal(done.score, null);
+  await ws.review(cabinetId, work.id, {
+    version: done.version,
+    score: 11,
+    feedback: "Верно",
+  });
+  assert.equal((await ws.studentDetail(account, work.id)).score, 11);
+}

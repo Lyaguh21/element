@@ -32,3 +32,36 @@
   font-size: var(--mantine-h2-font-size);
   font-weight: 600;
 }
+
+.debtTable {
+  --table-border-color: #d7ded3;
+}
+.debtTable th {
+  color: #626d60;
+  font-size: 12px;
+  font-weight: 400;
+}
+.debtRow {
+  cursor: pointer;
+}
+.debtRow[data-opened] {
+  border-bottom: 0;
+}
+.debtRow:hover {
+  background: #eef1eb;
+}
+.breakdown,
+.allocation {
+  background: #eef1eb;
+  border-radius: 16px;
+}
+.breakdown {
+  padding: 8px 16px;
+}
+.paymentRow {
+  padding-block: 6px;
+  margin-inline: 8px;
+}
+.paymentRow + .paymentRow {
+  border-top: 1px solid #d7ded3;
+}
