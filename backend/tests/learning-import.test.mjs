@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  lessonDone,
   validateTestDraft,
   validateCourseBundle,
 } from "../src/learning/import-contracts.ts";
@@ -65,4 +66,25 @@ test("course bundles reject traversal and PDF paths absent from the archive", ()
       .length,
     1,
   );
+});
+
+test("manual questions accept just the prompt and retain previously saved criteria", () => {
+  const photo = { type: "file_answer", text: "Приложите решение" };
+  const long = {
+    type: "long_answer",
+    text: "Объясните ответ",
+    reference: "Ответ",
+    rubric: "Критерий",
+  };
+  const { value } = validateTestDraft({ questions: [photo, long] });
+  assert.equal(value.questions[0].reference, "");
+  assert.equal(value.questions[1].rubric, "Критерий");
+});
+
+test("lesson completion requires every visible assignment, or a manual mark without tasks", () => {
+  const submitted = new Set(["a"]);
+  assert.equal(lessonDone("l", ["a", "b"], ["l"], submitted), false);
+  assert.equal(lessonDone("l", ["a"], [], submitted), true);
+  assert.equal(lessonDone("l", [], [], submitted), false);
+  assert.equal(lessonDone("l", [], ["l"], submitted), true);
 });

@@ -55,8 +55,8 @@ const directoryQuery = queryOptions({
   retry: false,
 });
 
-export function useDirectoryQuery() {
-  return useQuery(directoryQuery);
+export function useDirectoryQuery(enabled = true) {
+  return useQuery({ ...directoryQuery, enabled });
 }
 
 export function useStudentDirectory() {

@@ -1,3 +1,4 @@
+import { workTitle } from "@/entities/work/model/student-course";
 import { Alert, Box, Stack } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -21,7 +22,7 @@ import {
   ScheduleCard,
   WeekCard,
 } from "./dashboard-cards";
-import type { Week } from "../model/dashboard";
+import { weeklyWorks, type Week } from "../model/dashboard";
 import styles from "./dashboard.module.css";
 
 const dayMs = 86_400_000;
@@ -33,6 +34,12 @@ const clock = new Intl.DateTimeFormat("ru-RU", {
 const day = new Intl.DateTimeFormat("ru-RU", {
   day: "2-digit",
   month: "2-digit",
+  timeZone: "UTC",
+});
+const lessonDate = new Intl.DateTimeFormat("ru-RU", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
   timeZone: "UTC",
 });
 const participantsPlural = new Intl.PluralRules("ru-RU");
@@ -127,13 +134,7 @@ export function DashboardPage() {
   const active = directory.data?.students.filter(
     ({ archived }) => !archived,
   ).length;
-  const assignedThisWeek =
-    work.data?.filter(
-      ({ createdAt, purpose }) =>
-        purpose === "INITIAL" &&
-        Date.parse(createdAt) >= weekStart &&
-        Date.parse(createdAt) < weekEnd,
-    ) ?? [];
+  const stats = work.data ? weeklyWorks(work.data, weekStart, weekEnd) : null;
   const week: Week = {
     period: day.format(monday) + " — " + day.format(monday + 6 * dayMs),
     metrics: [
@@ -142,7 +143,7 @@ export function DashboardPage() {
         value: active === undefined ? "—" : String(active),
       },
       {
-        label: "Занятия в плане",
+        label: "Занятий",
         value: calendar.data
           ? String(
               occurrences.filter(({ date }) => Date.parse(date) < weekEnd)
@@ -151,30 +152,21 @@ export function DashboardPage() {
           : "—",
       },
       {
-        label: "Работы выданы",
-        value: work.data ? String(assignedThisWeek.length) : "—",
+        label: "Выдано работ",
+        value: stats ? String(stats.issued) : "—",
       },
     ],
-    progress: assignedThisWeek.length
-      ? Math.round(
-          (100 *
-            assignedThisWeek.filter(({ submittedAt }) => submittedAt).length) /
-            assignedThisWeek.length,
-        )
-      : null,
+    progress: stats,
   };
-  const deadlines = (work.data ?? [])
-    .filter(
-      (item) =>
-        item.dueAt && Date.parse(item.dueAt) >= now && !item.submittedAt,
-    )
-    .sort((left, right) => Date.parse(left.dueAt!) - Date.parse(right.dueAt!))
+  const awaitingReview = (work.data ?? [])
+    .filter((item) => item.submittedAt && !item.reviewedAt)
+    .sort((a, b) => Date.parse(a.submittedAt!) - Date.parse(b.submittedAt!))
     .slice(0, 5)
     .map((item) => ({
       id: item.id,
-      title: item.title,
+      title: workTitle(item),
       description: item.student,
-      value: formatWorkDate(item.dueAt!, offset),
+      value: formatWorkDate(item.submittedAt!, offset),
       to: "/assignments?" + new URLSearchParams({ item: item.id }),
     }));
   const nextLesson = next
@@ -193,7 +185,13 @@ export function DashboardPage() {
         ]
           .filter(Boolean)
           .join(" · "),
-        startsIn: startsIn(Date.parse(next.date) - now),
+        startsIn: [
+          lessonDate.format(wallTime(new Date(next.date), offset)),
+          Date.parse(next.date) - now < dayMs &&
+            startsIn(Date.parse(next.date) - now),
+        ]
+          .filter(Boolean)
+          .join(" · "),
         time:
           clock.format(wallTime(new Date(next.date), offset)) +
           "–" +
@@ -236,15 +234,18 @@ export function DashboardPage() {
         <Stack gap={20}>
           <ScheduleCard lessons={lessons} pending={calendar.isPending} />
           <InformationCard
-            title="Ближайшие дедлайны"
-            rows={deadlines}
+            title="Работы ожидают проверки"
+            rows={awaitingReview}
             empty={
-              work.isPending ? "Загружаем работы…" : "Нет ближайших дедлайнов."
+              work.isPending
+                ? "Загружаем работы…"
+                : "Нет работ, ожидающих проверки."
             }
           />
         </Stack>
         <InformationCard
           title="Последние оплаты"
+          finances
           rows={payments}
           empty={
             finance.isPending

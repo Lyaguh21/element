@@ -138,7 +138,10 @@ export function gradeWork(questions: DraftQuestion[], answers: Answer[]) {
         return (
           typeof value === "string" &&
           !!normalized(value) &&
-          normalized(value) === normalized(key)
+          (question.type === "fill_blank"
+            ? (question.acceptedAnswers?.[position] ?? [key])
+            : [key]
+          ).some((candidate) => normalized(value) === normalized(candidate))
         );
       }
       return ordered

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { ActionIcon, Box, Drawer } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { Outlet, useLocation } from "react-router";
@@ -10,6 +11,17 @@ import styles from "./cabinet-layout.module.css";
 export function CabinetLayout({ family = false }: { family?: boolean }) {
   const [opened, { open, close }] = useDisclosure();
   const { key, pathname } = useLocation();
+  const parent = pathname.startsWith("/parent");
+  useEffect(() => {
+    if (!family) return;
+    const original = document.title;
+    document.title = parent
+      ? "Элемент — кабинет родителя"
+      : "Элемент — кабинет ученика";
+    return () => {
+      document.title = original;
+    };
+  }, [family, parent]);
   const notificationsPage = [
     "/notifications",
     "/student/notifications",

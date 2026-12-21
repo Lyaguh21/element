@@ -80,14 +80,7 @@ function changeKind(type: QuestionType, text: string): Question {
       correct: [""],
     };
   if (type === "numeric") return { type, text, target: 0, tolerance: 0 };
-  if (type === "file_answer")
-    return {
-      type,
-      text,
-      reference: "Полное решение задания на фотографии.",
-      rubric: "Проверьте ход решения, обоснование и итоговый ответ.",
-    };
-  if (type === "long_answer") return { type, text, reference: "", rubric: "" };
+  if (type === "file_answer" || type === "long_answer") return { type, text };
   if (type === "short_answer") return { type, text, correct: [""] };
   if (type === "matching")
     return { type, text, left: ["", ""], options: ["", ""], correct: [-1, -1] };
@@ -136,62 +129,9 @@ function ExtendedFields({
         />
       </Group>
     );
-  if (question.type === "long_answer" || question.type === "file_answer")
-    return (
-      <>
-        <Textarea
-          label="Эталон ответа"
-          placeholder="Укажите ожидаемое решение"
-          maxLength={12_000}
-          value={question.reference ?? ""}
-          onChange={(event) =>
-            update({ ...question, reference: event.currentTarget.value })
-          }
-        />
-        <Textarea
-          label="Критерии ручной проверки"
-          placeholder="За что начислять баллы"
-          maxLength={4000}
-          value={question.rubric ?? ""}
-          onChange={(event) =>
-            update({ ...question, rubric: event.currentTarget.value })
-          }
-        />
-      </>
-    );
-  return (
-    <>
-      <Textarea
-        label="Элементы"
-        placeholder="По одному элементу на строку"
-        description="По одному элементу на строку"
-        value={question.options?.join("\n") ?? ""}
-        onChange={(event) =>
-          update({
-            ...question,
-            options: event.currentTarget.value.split("\n"),
-          })
-        }
-      />
-      <TextInput
-        key={question.type}
-        label="Порядок правильных вариантов"
-        placeholder="Например, 2, 3, 1"
-        description="Номера строк, начиная с 1, через запятую"
-        defaultValue={(question.correct as number[] | undefined)
-          ?.map((value) => value + 1)
-          .join(", ")}
-        onChange={(event) =>
-          update({
-            ...question,
-            correct: event.currentTarget.value
-              .split(",")
-              .map((value) => Number(value.trim()) - 1),
-          })
-        }
-      />
-    </>
-  );
+  if (question.type === "sequence")
+    return <StructuredFields question={question} update={update} />;
+  return null;
 }
 
 function ImportDraft({
@@ -214,17 +154,16 @@ function ImportDraft({
       if (ai) {
         const data = new FormData();
         data.append("task", source);
-        if (answer) {
-          if (
-            !answer.size ||
-            answer.size > 20_971_520 ||
-            !/\.(pdf|docx?|txt|md|png|jpe?g)$/i.test(answer.name)
-          )
-            throw new Error(
-              "Выберите непустой файл ответов Word, PDF, TXT, MD, PNG или JPEG до 20 МБ",
-            );
-          data.append("answer", answer);
-        }
+        if (!answer) throw new Error("Выберите файл с ответами");
+        if (
+          !answer.size ||
+          answer.size > 20_971_520 ||
+          !/\.(pdf|docx?|txt|md|png|jpe?g)$/i.test(answer.name)
+        )
+          throw new Error(
+            "Выберите непустой файл ответов Word, PDF, TXT, MD, PNG или JPEG до 20 МБ",
+          );
+        data.append("answer", answer);
         return api<{ questions: Question[] }>(
           "learning/ai/document/" + source.name.split(".").pop()?.toLowerCase(),
           "POST",
@@ -260,6 +199,7 @@ function ImportDraft({
       return;
     }
     run.reset();
+    if (ai) setAnswer(null);
     setFile(source);
     if (!ai) run.mutate(source);
   }
@@ -332,7 +272,7 @@ function ImportDraft({
           <>
             <Text c="dimmed" size="sm">
               {ai
-                ? "ИИ извлечёт вопросы, ответы и иллюстрации. Вопросы добавятся к текущим, и тест сразу сохранится. Проверьте ключи и рисунки после импорта. До 20 МБ на файл. При запуске импорта документы могут быть отправлены в OpenRouter."
+                ? "Выберите задание и отдельный файл с ответами. ИИ извлечёт вопросы, ответы и иллюстрации. Вопросы добавятся к текущим, и тест сразу сохранится. Проверьте ключи и рисунки после импорта. До 20 МБ на файл. При запуске импорта документы могут быть отправлены в OpenRouter."
                 : "Вопросы из JSON добавятся к текущим, и тест сразу сохранится. Для Word или PDF выберите импорт с ИИ."}
             </Text>
             {!ai && (
@@ -415,7 +355,8 @@ function ImportDraft({
             </Stack>
             {ai && (
               <FileInput
-                label="Ответы (необязательно)"
+                required
+                label="Файл с ответами"
                 placeholder="Выберите Word, PDF, TXT, MD, PNG или JPEG"
                 clearable
                 accept=".pdf,.doc,.docx,.txt,.md,.png,.jpg,.jpeg"
@@ -440,7 +381,7 @@ function ImportDraft({
               )}
               {ai && (
                 <Button
-                  disabled={!file}
+                  disabled={!file || !answer}
                   loading={run.isPending}
                   onClick={() => file && run.mutate(file)}
                 >
@@ -719,9 +660,27 @@ function Editor({ initial }: { initial: CourseTest }) {
         <Paper className={styles.library}>
           {question ? (
             <Stack gap={16}>
-              <Group justify="space-between">
-                <Title order={2}>Вопрос {selected + 1}</Title>
+              <Group justify="space-between" align="end">
+                <Title order={2} mr="auto">
+                  Вопрос {selected + 1}
+                </Title>
+                <NumberInput
+                  label="Максимальный балл"
+                  w={145}
+                  min={1}
+                  max={100}
+                  allowDecimal={false}
+                  value={question.maxScore ?? 1}
+                  onChange={(value) => {
+                    if (typeof value === "number")
+                      update({ ...question, maxScore: value });
+                  }}
+                />
+
                 <Select
+                  label="Тип ответа"
+                  maw="100%"
+                  w={245}
                   aria-label="Тип вопроса"
                   data={Object.entries(kinds)
                     .filter(
@@ -738,6 +697,7 @@ function Editor({ initial }: { initial: CourseTest }) {
                     if (!value || value === question.type) return;
                     update({
                       ...changeKind(value as QuestionType, question.text),
+                      maxScore: question.maxScore,
                       imageId: question.imageId,
                       extraImages: question.extraImages,
                     });
@@ -864,45 +824,33 @@ function Editor({ initial }: { initial: CourseTest }) {
                 minRows={2}
                 autosize
               />
-              <Group align="end" grow>
-                <NumberInput
-                  label="Максимальный балл"
-                  min={1}
-                  max={100}
-                  allowDecimal={false}
-                  value={question.maxScore ?? 1}
+              {[
+                "multiple_choice",
+                "matching",
+                "sequence",
+                "fill_blank",
+                "table",
+                "true_false",
+              ].includes(question.type) && (
+                <Select
+                  label="Схема начисления"
+                  w="fit-content"
+                  allowDeselect={false}
+                  data={[
+                    { value: "exact", label: "Точное совпадение" },
+                    { value: "ege_1err", label: "Допуск одной ошибки" },
+                    { value: "per_item", label: "Баллы за элементы" },
+                  ]}
+                  value={question.scoring ?? "exact"}
                   onChange={(value) => {
-                    if (typeof value === "number")
-                      update({ ...question, maxScore: value });
+                    if (value)
+                      update({
+                        ...question,
+                        scoring: value as Question["scoring"],
+                      });
                   }}
                 />
-                {[
-                  "multiple_choice",
-                  "matching",
-                  "sequence",
-                  "fill_blank",
-                  "table",
-                  "true_false",
-                ].includes(question.type) && (
-                  <Select
-                    label="Схема начисления"
-                    allowDeselect={false}
-                    data={[
-                      { value: "exact", label: "Точное совпадение" },
-                      { value: "ege_1err", label: "Допуск одной ошибки" },
-                      { value: "per_item", label: "Баллы за элементы" },
-                    ]}
-                    value={question.scoring ?? "exact"}
-                    onChange={(value) => {
-                      if (value)
-                        update({
-                          ...question,
-                          scoring: value as Question["scoring"],
-                        });
-                    }}
-                  />
-                )}
-              </Group>
+              )}
               {basic ? (
                 <>
                   <Text fw={500}>
@@ -1025,7 +973,7 @@ function Editor({ initial }: { initial: CourseTest }) {
                 </>
               ) : (
                 <ExtendedFields
-                  key={selected}
+                  key={selected + ":" + question.type}
                   question={question}
                   update={update}
                 />

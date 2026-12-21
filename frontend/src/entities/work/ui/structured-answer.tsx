@@ -8,6 +8,7 @@ import {
   Text,
   TextInput,
 } from "@mantine/core";
+import { shuffleOptions } from "../model/shuffle-options";
 import { Fragment } from "react";
 import type { Answer, Question } from "../api/work";
 import { FormulaText } from "@/shared/ui/formula-text";
@@ -20,11 +21,13 @@ export function StructuredAnswer({
   value,
   update,
   disabled = false,
+  shuffleKey,
 }: {
   item: Question;
   value: Answer;
   update?: (value: Answer) => void;
   disabled?: boolean;
+  shuffleKey?: string;
 }) {
   const values = Array.isArray(value) ? value : [];
   const bank = item.options ?? [];
@@ -183,8 +186,11 @@ export function StructuredAnswer({
                         clearable
                         disabled={disabled}
                         value={selected >= 0 ? String(selected) : null}
-                        data={choices.map((label, k) => ({
-                          label,
+                        data={(shuffleKey
+                          ? shuffleOptions(choices.length, shuffleKey)
+                          : choices.map((_, k) => k)
+                        ).map((k) => ({
+                          label: choices[k],
                           value: String(k),
                         }))}
                         onChange={(key) => write(i, key)}

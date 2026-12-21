@@ -27,7 +27,7 @@
 }
 .wordmark {
   font:
-    400 24px/30px Roboto,
+    600 24px/30px Roboto,
     sans-serif;
 }
 
@@ -83,6 +83,7 @@
 
 .workspace {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
   min-width: 0;
 }
@@ -158,5 +159,21 @@
 @media (min-width: 861px) {
   .toolbar:not([data-home]):not([data-family]) {
     display: none;
+  }
+}
+
+@media (min-width: 861px) {
+  .workspace:has(.toolbar[data-family]) {
+    position: relative;
+  }
+  .toolbar[data-family] {
+    position: absolute;
+    right: 0;
+    top: 0;
+    display: flex;
+    z-index: 2;
+  }
+  .toolbar[data-family] + main > :first-child > :first-child {
+    padding-right: 60px;
   }
 }

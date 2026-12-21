@@ -163,6 +163,7 @@ test("normalizes source formats, preserves unlabeled questions and rejects crops
       sourcePage: 1,
       type: "short_answer",
       text: "Сколько?",
+      keyAnswer: "2,5",
       correct: ["2,5"],
     },
     {
@@ -170,6 +171,7 @@ test("normalizes source formats, preserves unlabeled questions and rejects crops
       sourcePage: 1,
       type: "short_answer",
       text: "Столица — ___",
+      keyAnswer: "Москва",
       correct: ["Москва"],
     },
     {
@@ -177,6 +179,7 @@ test("normalizes source formats, preserves unlabeled questions and rejects crops
       sourcePage: 1,
       type: "matching",
       text: "Пары",
+      keyAnswer: "масса — кг, вес — Н",
       left: ["масса", "вес"],
       options: ["Н", "кг"],
       matches: ["кг", "Н"],
@@ -217,5 +220,64 @@ test("applies explicit matching keys by original labels even after options are r
   assert.equal(
     applyKey({ type: "numeric", target: 52 }, "", "Ответ: 25,2").target,
     25.2,
+  );
+});
+
+test("selected key overrides wrong model choices and missing evidence becomes manual", async () => {
+  const ai = completion([
+    {
+      sourceTask: 1,
+      type: "single_choice",
+      text: "Выберите",
+      options: ["IV", "I"],
+      correct: [1],
+      keyAnswer: "А",
+    },
+    {
+      sourceTask: 2,
+      type: "numeric",
+      text: "Число",
+      target: 13,
+      tolerance: 0,
+      keyAnswer: "13",
+    },
+  ]);
+  const result = await ai.importPages(["image"], [], [], "Задание 1. Б", [
+    { number: 1, text: "Выберите\nА) I\nБ) IV" },
+    { number: 2, text: "Число" },
+  ]);
+  assert.deepEqual(result.draft.questions[0].correct, [0]);
+  assert.equal(result.draft.questions[1].type, "file_answer");
+});
+test("a key can specify several choices even if the model selected only one", () => {
+  const q = {
+    type: "single_choice",
+    options: ["H", "O", "N"],
+    correct: [2],
+    text: "Выберите",
+  };
+  const fixed = applyKey(q, "1) O\n2) N\n3) H", "Ответ: 1, 3");
+  assert.equal(fixed.type, "multiple_choice");
+  assert.deepEqual(fixed.correct, [1, 0]);
+});
+
+test("numbered keys override a different answer even if present elsewhere in the file", async () => {
+  const ai = completion(
+    [1, 2].map((sourceTask) => ({
+      sourceTask,
+      type: "single_choice",
+      text: "Выберите",
+      options: ["соль", "вода"],
+      correct: [0],
+      keyAnswer: "А",
+    })),
+  );
+  const result = await ai.importPages(["image"], [], [], "Ответы\n1. Б\n2. А", [
+    { number: 1, text: "Вопрос 1\nА) соль\nБ) вода" },
+    { number: 2, text: "Вопрос 2\nА) соль\nБ) вода" },
+  ]);
+  assert.deepEqual(
+    result.draft.questions.map((q) => q.correct),
+    [[1], [0]],
   );
 });

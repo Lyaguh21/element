@@ -1,5 +1,8 @@
+import { workTitle } from "@/entities/work/model/student-course";
+import { shuffleOptions } from "@/entities/work/model/shuffle-options";
 import { Image as Figure } from "@mantine/core";
 import {
+  SimpleGrid,
   Alert,
   Badge,
   Box,
@@ -46,7 +49,7 @@ export function StudentWork() {
     <Stack gap={20}>
       <Button
         component={Link}
-        to="/student"
+        to="/student/works"
         variant="subtle"
         w="fit-content"
         px={0}
@@ -75,11 +78,13 @@ function OrderedAnswer({
   value,
   update,
   disabled,
+  shuffleKey,
 }: {
   item: Question;
   value: number[];
   update: (value: Answer) => void;
   disabled: boolean;
+  shuffleKey: string;
 }) {
   const options = item.options ?? [];
   const rows = options.map((_, index) => `Позиция ${index + 1}`);
@@ -93,8 +98,8 @@ function OrderedAnswer({
           clearable
           disabled={disabled}
           value={value[index] >= 0 ? String(value[index]) : null}
-          data={options.map((text, candidate) => ({
-            label: text,
+          data={shuffleOptions(options.length, shuffleKey).map((candidate) => ({
+            label: options[candidate],
             value: String(candidate),
             disabled: value.some(
               (chosen, position) => position !== index && chosen === candidate,
@@ -118,6 +123,7 @@ function OrderedAnswer({
 }
 
 function Attempt({ initial }: { initial: WorkDetails }) {
+  const family = useQuery(familyWorks).data;
   const client = useQueryClient();
   const navigate = useNavigate();
   const { data: account } = useQuery(sessionQuery);
@@ -130,6 +136,7 @@ function Attempt({ initial }: { initial: WorkDetails }) {
   const [expiryError, setExpiryError] = useState(false);
   const [filesBusy, setFilesBusy] = useState(false);
   const [preview, setPreview] = useState<string>();
+  const [showReceipt, setShowReceipt] = useState(false);
   const [confirmSubmit, setConfirmSubmit] = useState(false);
   const hasFiles = work.questions.some((q) => q.type === "file_answer");
   const attachments = useQuery({
@@ -151,6 +158,7 @@ function Attempt({ initial }: { initial: WorkDetails }) {
   });
   const dirty = JSON.stringify(answers) !== JSON.stringify(work.answers);
   const complete = (result: WorkDetails) => {
+    if (result.submittedAt && !work.submittedAt) setShowReceipt(true);
     setWork(result);
     if (result.submittedAt || !work.startedAt) setAnswers(result.answers);
     client.setQueryData(studentDetail(result.id).queryKey, result);
@@ -255,17 +263,54 @@ function Attempt({ initial }: { initial: WorkDetails }) {
   return (
     <>
       <Stack gap={4}>
-        <Title order={1}>{work.title}</Title>
+        <Title order={1}>{workTitle(work, family)}</Title>
         <Text c="dimmed" size="sm">
           {work.courseTitle}
         </Text>
       </Stack>
+      <Modal
+        opened={showReceipt}
+        centered
+        onClose={() => setShowReceipt(false)}
+        title={work.reviewedAt ? "Результат теста" : "Ответы отправлены"}
+      >
+        <Stack>
+          <Title order={3}>{workTitle(work, family)}</Title>
+          {work.reviewedAt && work.score !== null ? (
+            <>
+              <Text c="dimmed">
+                Проверено{" "}
+                {formatWorkDate(work.reviewedAt, account?.utcOffsetMinutes)}
+              </Text>
+              <Text fw={600} size="xl">
+                {work.score} из {work.maximum} баллов
+              </Text>
+            </>
+          ) : (
+            <Text>Статус работы доступен в списке сданных.</Text>
+          )}
+          <Group justify="flex-end">
+            <Button component={Link} to="/student/works" variant="light">
+              Мои работы
+            </Button>
+            <Button onClick={() => setShowReceipt(false)}>
+              Посмотреть ответы
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
       {work.submittedAt ? (
         <Paper className={styles.panel}>
           <Stack gap={12}>
             <Title order={2}>
-              {work.reviewedAt ? "Проверено" : "Работа отправлена"}
+              {work.reviewedAt ? "Результат теста" : "Ответы отправлены"}
             </Title>
+            <Text size="sm" c="dimmed">
+              {work.reviewedAt
+                ? "Проверено " +
+                  formatWorkDate(work.reviewedAt, account?.utcOffsetMinutes)
+                : "Статус работы доступен в списке сданных."}
+            </Text>
             <Text fw={500}>
               {work.score === null
                 ? "Ожидает проверки"
@@ -288,10 +333,29 @@ function Attempt({ initial }: { initial: WorkDetails }) {
                   : readable(question.correct ?? []);
               const points = work.points?.[index];
               return (
-                <Paper key={index} className={styles.secondary} p={12}>
-                  <Stack gap={4}>
-                    <Text fw={500}>
-                      <FormulaText value={`${index + 1}. ${question.text}`} />
+                <Paper key={index} className={styles.secondary} p={18}>
+                  <Stack gap={10}>
+                    <Group justify="space-between">
+                      <Text fw={600} size="sm" c="dimmed">
+                        Вопрос {index + 1}
+                      </Text>
+                      {points != null && (
+                        <Badge
+                          variant="light"
+                          color={
+                            points === (question.maxScore ?? 1)
+                              ? "green"
+                              : points
+                                ? "orange"
+                                : "red"
+                          }
+                        >
+                          {points} из {question.maxScore ?? 1}
+                        </Badge>
+                      )}
+                    </Group>
+                    <Text fw={600} size="lg">
+                      <FormulaText value={question.text} />
                       {[question.imageId, ...(question.extraImages ?? [])].map(
                         (id, i) =>
                           id && (
@@ -307,11 +371,15 @@ function Attempt({ initial }: { initial: WorkDetails }) {
                     </Text>
                     {structured(question) ? (
                       <>
-                        <Text size="sm">Ваш ответ</Text>
+                        <Text size="sm" fw={600} c="dimmed">
+                          Ваш ответ
+                        </Text>
                         <StructuredAnswer item={question} value={answer} />
                         {question.correct && (
                           <>
-                            <Text size="sm">Правильный ответ</Text>
+                            <Text size="sm" fw={600} c="green.9">
+                              Правильный ответ
+                            </Text>
                             <StructuredAnswer
                               item={question}
                               value={question.correct}
@@ -322,26 +390,30 @@ function Attempt({ initial }: { initial: WorkDetails }) {
                     ) : question.type === "file_answer" ? (
                       <WorkAttachments deliveryId={work.id} position={index} />
                     ) : (
-                      <Text size="sm">
-                        <FormulaText
-                          value={
-                            "Ваш ответ: " +
-                            ((Array.isArray(answer)
-                              ? readable(answer)
-                              : answer) || "Без ответа")
-                          }
-                        />
-                      </Text>
+                      <Stack gap={2}>
+                        <Text c="dimmed" fw={500} size="sm">
+                          Ваш ответ
+                        </Text>
+                        <Text fw={500}>
+                          <FormulaText
+                            value={
+                              (Array.isArray(answer)
+                                ? readable(answer)
+                                : answer) || "Без ответа"
+                            }
+                          />
+                        </Text>
+                      </Stack>
                     )}
                     {!structured(question) && key && (
-                      <Text size="sm" c="dimmed">
-                        <FormulaText value={"Правильный ответ: " + key} />
-                      </Text>
-                    )}
-                    {points != null && (
-                      <Text size="sm">
-                        Баллы: {points} из {question.maxScore ?? 1}
-                      </Text>
+                      <Stack gap={2}>
+                        <Text size="sm" fw={500} c="green.9">
+                          Правильный ответ
+                        </Text>
+                        <Text fw={600}>
+                          <FormulaText value={key} />
+                        </Text>
+                      </Stack>
                     )}
                   </Stack>
                 </Paper>
@@ -450,6 +522,7 @@ function Attempt({ initial }: { initial: WorkDetails }) {
                 </Modal>
                 {structured(item) ? (
                   <StructuredAnswer
+                    shuffleKey={work.id + ":" + selected}
                     key={selected}
                     item={item}
                     value={answers[selected]}
@@ -497,6 +570,7 @@ function Attempt({ initial }: { initial: WorkDetails }) {
                   />
                 ) : item.type === "sequence" ? (
                   <OrderedAnswer
+                    shuffleKey={work.id + ":" + selected}
                     item={item}
                     value={selectedOptions}
                     update={answer}
@@ -565,19 +639,7 @@ function Attempt({ initial }: { initial: WorkDetails }) {
                     >
                       Следующий вопрос
                     </Button>
-                  ) : (
-                    <Button
-                      onClick={() =>
-                        unanswered.length ? setConfirmSubmit(true) : submit()
-                      }
-                      loading={record.isPending}
-                      disabled={
-                        end || filesBusy || (hasFiles && attachments.isPending)
-                      }
-                    >
-                      Сдать работу
-                    </Button>
-                  )}
+                  ) : null}
                 </Group>
               </Stack>
             </Paper>
@@ -619,11 +681,13 @@ function Attempt({ initial }: { initial: WorkDetails }) {
                     </Group>
                   </Stack>
                 </Modal>
-                <Group gap={8}>
+                <SimpleGrid cols={5} spacing={6}>
                   {work.questions.map((_, index) => (
                     <Button
                       key={index}
-                      px={12}
+                      px={0}
+                      miw={0}
+                      fullWidth
                       aria-label={`Вопрос ${index + 1}`}
                       disabled={filesBusy}
                       aria-pressed={index === selected}
@@ -644,7 +708,18 @@ function Attempt({ initial }: { initial: WorkDetails }) {
                       {index + 1}
                     </Button>
                   ))}
-                </Group>
+                </SimpleGrid>
+                <Button
+                  onClick={() =>
+                    unanswered.length ? setConfirmSubmit(true) : submit()
+                  }
+                  loading={record.isPending}
+                  disabled={
+                    end || filesBusy || (hasFiles && attachments.isPending)
+                  }
+                >
+                  Сдать работу
+                </Button>
                 <Divider />
                 {work.durationMinutes && seconds !== null && (
                   <Group gap={8}>

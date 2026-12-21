@@ -35,14 +35,16 @@ export function LessonFile({
   name,
   children,
   visibility,
+  preview = false,
 }: React.PropsWithChildren<{
+  preview?: boolean;
   visibility?: React.ReactNode;
   url: string;
   name: string;
 }>) {
   const document = /\.(pdf|docx?|pptx?|txt|md)$/i.test(name);
   const image = /\.(png|jpe?g|webp|gif)$/i.test(name);
-  const [opened, setOpened] = useState(false);
+  const [opened, setOpened] = useState(preview);
   const [page, setPage] = useState(1);
   const info = useQuery({
     queryKey: ["materials", "preview", url],
@@ -54,36 +56,45 @@ export function LessonFile({
   });
   return (
     <Stack gap="sm">
-      <Group justify="space-between" wrap="nowrap">
-        <Text
-          fw={500}
-          style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}
-        >
-          {name}
-        </Text>
-        {visibility}
-      </Group>
-      <Group justify="space-between" gap="xs">
-        <Group gap="xs">
-          {(document || image) && (
-            <Button
-              size="compact-sm"
-              variant="white"
-              onClick={() => setOpened(!opened)}
+      {!preview && (
+        <>
+          <Group justify="space-between" wrap="nowrap">
+            <Text
+              fw={500}
+              style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}
             >
-              {opened ? "Свернуть" : "Открыть"}
-            </Button>
-          )}
-          <Button component="a" href={url} size="compact-sm" variant="white">
-            Скачать
-          </Button>
-        </Group>
-        {children && (
-          <Group gap="xs" ml="auto">
-            {children}
+              {name}
+            </Text>
+            {visibility}
           </Group>
-        )}
-      </Group>
+          <Group justify="space-between" gap="xs">
+            <Group gap="xs">
+              {(document || image) && (
+                <Button
+                  size="compact-sm"
+                  variant="white"
+                  onClick={() => setOpened(!opened)}
+                >
+                  {opened ? "Свернуть" : "Открыть"}
+                </Button>
+              )}
+              <Button
+                component="a"
+                href={url}
+                size="compact-sm"
+                variant="white"
+              >
+                Скачать
+              </Button>
+            </Group>
+            {children && (
+              <Group gap="xs" ml="auto">
+                {children}
+              </Group>
+            )}
+          </Group>
+        </>
+      )}{" "}
       {opened && (
         <>
           {info.isFetching && <Loader size="sm" />}

@@ -19,7 +19,7 @@ import type {
   ScheduleRow,
   Week,
 } from "../model/dashboard";
-import { AssetIcon } from "@/shared/ui/asset-icon";
+import { IconArrowUpRight } from "@tabler/icons-react";
 import styles from "./dashboard.module.css";
 
 export function NextLessonCard({
@@ -33,7 +33,7 @@ export function NextLessonCard({
     <Paper component="section" className={styles.hero}>
       <Stack gap={8}>
         <Group justify="space-between" gap={8}>
-          <Title order={1}>Скоро занятие</Title>
+          <Title order={1}>Ближайшее занятие</Title>
           {lesson && <Badge className={styles.time}>{lesson.time}</Badge>}
         </Group>
         <Text size="sm" lh="20px" className={styles.lessonDescription}>
@@ -41,7 +41,7 @@ export function NextLessonCard({
             (pending ? "Загружаем расписание…" : "Нет ближайших занятий.")}
         </Text>
         {lesson && (
-          <Text size="xs" lh="16px">
+          <Text size="sm" fw={500} lh="20px">
             {lesson.startsIn}
           </Text>
         )}
@@ -75,20 +75,26 @@ export function WeekCard({ week }: { week: Week }) {
           <Divider />
           <Group justify="space-between" gap={6}>
             <Text size="sm" lh="20px">
-              Выполнение домашних
+              Сдано работ
             </Text>
             <Text fw={500} lh="22px">
-              {week.progress === null ? "—" : week.progress + "%"}
+              {week.progress === null
+                ? "—"
+                : week.progress.submitted + " из " + week.progress.total}
             </Text>
           </Group>
           {week.progress !== null && (
             <Progress
-              value={week.progress}
+              value={
+                week.progress.total
+                  ? (100 * week.progress.submitted) / week.progress.total
+                  : 0
+              }
               size={6}
               color="ink.9"
               bg="var(--element-secondary)"
               classNames={{ section: styles.progressFill }}
-              aria-label="Выполнение домашних"
+              aria-label="Сдано работ"
             />
           )}
         </Stack>
@@ -112,7 +118,8 @@ export function ScheduleCard({
           <Button
             component={Link}
             to="/schedule"
-            rightSection={<AssetIcon name="arrow-up-right" />}
+            variant="light"
+            rightSection={<IconArrowUpRight size={16} aria-hidden />}
           >
             Весь календарь
           </Button>
@@ -120,7 +127,9 @@ export function ScheduleCard({
         <Stack gap={0}>
           {!lessons.length && (
             <Text size="sm" c="dimmed">
-              {pending ? "Загружаем расписание…" : "На сегодня занятий нет."}
+              {pending
+                ? "Загружаем расписание…"
+                : "На сегодня занятий не осталось"}
             </Text>
           )}
           {lessons.map(
@@ -170,7 +179,9 @@ export function InformationCard({
   title,
   rows,
   empty,
+  finances,
 }: {
+  finances?: boolean;
   title: string;
   rows: InformationRow[];
   empty: string;
@@ -178,7 +189,20 @@ export function InformationCard({
   return (
     <Paper component="section" className={styles.infoCard}>
       <Stack gap={16}>
-        <Title order={2}>{title}</Title>
+        <Group justify="space-between" gap="xs">
+          <Title order={2}>{title}</Title>
+          {finances && (
+            <Button
+              component={Link}
+              to="/finances"
+              variant="light"
+              size="compact-sm"
+              rightSection={<IconArrowUpRight size={16} />}
+            >
+              К финансам
+            </Button>
+          )}
+        </Group>
         <Stack gap={0}>
           {!rows.length && (
             <Text size="sm" c="dimmed">

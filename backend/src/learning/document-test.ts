@@ -26,6 +26,10 @@ export async function documentTest(
     throw new ForbiddenException(
       "Для распознавания ДЗ из Word или PDF нужен тариф Pro",
     );
+  if (answer && (answer.body.length > 20_971_520 || answer.body.equals(body)))
+    throw new BadRequestException(
+      "Выберите отдельный файл с ответами до 20 МБ",
+    );
   if (body.length > 20_971_520)
     throw new BadRequestException("Документ должен быть до 20 МБ");
   const { pages, pictures, texts } = await renderDocument(body, ext, true);
@@ -42,7 +46,7 @@ export async function documentTest(
         rendered.texts.some((t) => t.trim().length < 10)
       ) {
         keys = rendered.pages;
-        keyText = "";
+        // Keep the text layer for exact key matching alongside scanned pages.
       }
     } else if (["txt", "md"].includes(format))
       keyText = answer.body.toString("utf8");

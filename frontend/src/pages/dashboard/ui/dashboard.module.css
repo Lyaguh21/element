@@ -5,14 +5,8 @@
 .top,
 .bottom {
   display: grid;
-}
-.top {
   grid-template-columns: minmax(0, 1fr) 412px;
   gap: 20px;
-}
-.bottom {
-  grid-template-columns: minmax(0, 1fr) 407px;
-  gap: 33px;
 }
 
 .hero,
@@ -40,11 +34,15 @@
 .card {
   min-height: 240px;
 }
-.schedule {
-  min-height: 350px;
-}
+.schedule,
 .infoCard {
-  min-height: 266px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.metricValue,
+.time,
+.period {
+  font-variant-numeric: tabular-nums;
 }
 
 .lessonDescription {
@@ -131,7 +129,11 @@
   .card,
   .schedule,
   .infoCard {
-    padding: 18px;
+    padding: 16px;
+  }
+  .hero,
+  .card {
+    min-height: auto;
   }
   .hero h1 {
     font-size: 28px;
@@ -157,4 +159,13 @@
   .infoRow {
     gap: 8px;
   }
+}
+
+.dashboard {
+  min-height: calc(100dvh - 116px);
+}
+.bottom,
+.schedule,
+.infoCard {
+  flex: 1;
 }

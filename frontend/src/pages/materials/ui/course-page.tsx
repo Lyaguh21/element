@@ -1,8 +1,9 @@
+import { isHomeworkDocument, isAnswer } from "../model/homework-file";
 import { IconSparkles, IconTrash } from "@tabler/icons-react";
-import { Switch } from "@mantine/core";
-import { CourseUpload, LessonFile } from "./lesson-file";
+import { Switch, Select, FileInput } from "@mantine/core";
+import { CourseUpload, LessonFile, uploadAsset } from "./lesson-file";
 import { useNavigate } from "react-router";
-import { testQuery } from "../api/tests";
+import { deleteHomework, setHomeworkVisibility, testQuery } from "../api/tests";
 import { Badge } from "@mantine/core";
 import { api } from "@/shared/api/http";
 
@@ -117,14 +118,81 @@ function CourseEditor({ course }: { course: Course }) {
     queries: ids.map((id) => testQuery(course.id, id)),
   });
   const navigate = useNavigate();
+  const [removingHomework, setRemovingHomework] = useState<{
+    id: string;
+    title: string;
+  }>();
+  const visibility = useMutation({
+    mutationFn: ({ id, hidden }: { id: string; hidden: boolean }) =>
+      setHomeworkVisibility(course.id, id, hidden),
+    onSuccess: (test) => {
+      client.setQueryData(testQuery(course.id, test.id).queryKey, test);
+      notify(test.hidden ? "ДЗ скрыто" : "Видимость ДЗ обновлена");
+    },
+    onError: (error) => notify(error.message, "error"),
+  });
+  const removeHomework = useMutation({
+    mutationFn: (id: string) => deleteHomework(course.id, id),
+    onSuccess: async () => {
+      await client.invalidateQueries(courseQuery(course.id));
+      setRemovingHomework(undefined);
+      notify("ДЗ удалено");
+    },
+    onError: (error) => notify(error.message, "error"),
+  });
+
+  const [sourcePath, setSourcePath] = useState<string>();
+  const [answerPath, setAnswerPath] = useState<string | null>(null);
+  const answerOptions = (activeLesson?.materials ?? [])
+    .flatMap((m) => {
+      const path = m.type === "file" ? m.path : m.sourcePath;
+      if (
+        !path ||
+        path === sourcePath ||
+        !/\.(docx?|pdf|txt|md|png|jpe?g)$/i.test(path)
+      )
+        return [];
+      return [{ value: path, label: path.split("/").at(-1)! }];
+    })
+    .sort((a, b) => Number(isAnswer(b.label)) - Number(isAnswer(a.label)));
+  const uploadAnswer = useMutation({
+    mutationFn: async (file: File) => {
+      if (
+        !file.size ||
+        file.size > 20_971_520 ||
+        !/\.(docx?|pdf|txt|md|png|jpe?g)$/i.test(file.name)
+      )
+        throw new Error(
+          "Выберите файл ответов до 20 МБ в формате Word, PDF, TXT, MD, PNG или JPEG",
+        );
+      const outline = structuredClone(course.outline);
+      const lesson = nodeAt(outline, selected).node;
+      if (lesson?.type !== "lesson") throw new Error("Выберите урок");
+      const { path } = await uploadAsset(course.id, file);
+      lesson.materials.push({
+        type: "file",
+        title: file.name,
+        path,
+        hidden: true,
+      });
+      return { updated: await saveCourse({ ...course, outline }), path };
+    },
+    onSuccess: ({ updated, path }) => {
+      refresh(updated);
+      setAnswerPath(path);
+      notify("Ответы добавлены в урок и скрыты от учеников");
+    },
+    onError: (error) => notify(error.message, "error"),
+  });
   const homework = useMutation({
-    mutationFn: (source: string | undefined) =>
+    mutationFn: (input: { source: string; answerSource: string } | undefined) =>
       api<{ updated: Course; homeworkId: string }>(
         "learning/courses/" + course.id + "/homework",
         "POST",
-        { version: course.version, path: selected, source },
+        { version: course.version, path: selected, ...input },
       ),
     onSuccess: ({ updated, homeworkId }, input) => {
+      setSourcePath(undefined);
       if (input)
         notify("Тест доступен ученикам курса. Проверьте ключи и рисунки.");
 
@@ -220,6 +288,111 @@ function CourseEditor({ course }: { course: Course }) {
           )}
         </Group>
       </Group>
+
+      <Modal
+        opened={!!sourcePath}
+        centered
+        title="Создать ДЗ из файла"
+        onClose={() => {
+          if (!homework.isPending && !uploadAnswer.isPending)
+            setSourcePath(undefined);
+        }}
+        closeOnClickOutside={!homework.isPending && !uploadAnswer.isPending}
+        withCloseButton={!homework.isPending && !uploadAnswer.isPending}
+      >
+        <Stack>
+          <Text fw={600} style={{ overflowWrap: "anywhere" }}>
+            {sourcePath?.split("/").at(-1)}
+          </Text>
+          <Select
+            label="Файл с ответами"
+            placeholder="Выберите файл из урока"
+            required
+            searchable
+            data={answerOptions}
+            value={answerPath}
+            onChange={setAnswerPath}
+            disabled={homework.isPending || uploadAnswer.isPending}
+            nothingFoundMessage="Нет подходящих файлов. Загрузите ответы ниже."
+          />
+          <FileInput
+            label="Или добавьте ответы в урок"
+            placeholder={
+              uploadAnswer.isPending
+                ? "Загружаем ответы…"
+                : "Выберите файл на компьютере"
+            }
+            value={null}
+            accept=".pdf,.doc,.docx,.txt,.md,.png,.jpg,.jpeg"
+            disabled={homework.isPending || uploadAnswer.isPending}
+            onChange={(file) => {
+              if (file) {
+                setAnswerPath(null);
+                uploadAnswer.mutate(file);
+              }
+            }}
+            description="Новый файл сразу сохранится в уроке и будет скрыт от учеников."
+          />
+          <Text size="sm" c="dimmed">
+            После создания ДЗ ученики увидят тест, а оба файла будут скрыты.
+          </Text>
+          <Group justify="end">
+            <Button
+              variant="light"
+              disabled={homework.isPending || uploadAnswer.isPending}
+              onClick={() => setSourcePath(undefined)}
+            >
+              Отмена
+            </Button>
+            <Button
+              disabled={!answerPath || uploadAnswer.isPending}
+              loading={homework.isPending}
+              onClick={() =>
+                sourcePath &&
+                answerPath &&
+                homework.mutate({
+                  source: sourcePath,
+                  answerSource: answerPath,
+                })
+              }
+            >
+              Создать ДЗ
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+      {removingHomework && (
+        <Modal
+          opened
+          centered
+          title="Удалить домашнее задание?"
+          onClose={() => {
+            if (!removeHomework.isPending) setRemovingHomework(undefined);
+          }}
+        >
+          <Stack>
+            <Text>
+              {removingHomework.title}. Уже выданные работы останутся в истории.
+            </Text>
+            <Group justify="flex-end">
+              <Button
+                variant="light"
+                disabled={removeHomework.isPending}
+                onClick={() => setRemovingHomework(undefined)}
+              >
+                Отмена
+              </Button>
+              <Button
+                color="red"
+                loading={removeHomework.isPending}
+                onClick={() => removeHomework.mutate(removingHomework.id)}
+              >
+                Удалить
+              </Button>
+            </Group>
+          </Stack>
+        </Modal>
+      )}
       {plan?.aiAgentAvailable && (
         <CourseAssistant
           key={course.version}
@@ -363,7 +536,7 @@ function CourseEditor({ course }: { course: Course }) {
                   const actions = (
                     <>
                       {material.type === "file" &&
-                        /\.(docx?|pdf)$/i.test(material.path) &&
+                        isHomeworkDocument(material.path) &&
                         plan?.aiAgentAvailable && (
                           <Button
                             size="compact-sm"
@@ -372,15 +545,11 @@ function CourseEditor({ course }: { course: Course }) {
                             disabled={homework.isPending || save.isPending}
                             loading={
                               homework.isPending &&
-                              homework.variables === material.path
+                              homework.variables?.source === material.path
                             }
                             onClick={() => {
-                              if (
-                                window.confirm(
-                                  "Создать отдельное ДЗ? При необходимости работа и файл ответов из урока будут отправлены в OpenRouter. Тест станет доступен ученикам, а исходник будет скрыт.",
-                                )
-                              )
-                                homework.mutate(material.path);
+                              setSourcePath(material.path);
+                              setAnswerPath(null);
                             }}
                           >
                             Создать ДЗ из файла
@@ -448,9 +617,11 @@ function CourseEditor({ course }: { course: Course }) {
                             className={styles.badge}
                             bg="var(--element-surface)"
                           >
-                            {assignment.data.questions.length
-                              ? "Доступно ученикам"
-                              : "Черновик"}
+                            {assignment.data.hidden
+                              ? "Скрыто"
+                              : assignment.data.questions.length
+                                ? "Доступно ученикам"
+                                : "Черновик"}
                           </Badge>
                         )}
                       </Group>
@@ -472,16 +643,51 @@ function CourseEditor({ course }: { course: Course }) {
                         }}
                       />
                     </Stack>
-                    <Button
-                      component={Link}
-                      to={
-                        "/materials/courses/" + course.id + "/tests/" + ids[i]
-                      }
-                      variant="light"
-                      mt={12}
-                    >
-                      Редактировать тест
-                    </Button>
+                    {assignment.data && (
+                      <Group mt={12} justify="space-between">
+                        <Button
+                          component={Link}
+                          to={
+                            "/materials/courses/" +
+                            course.id +
+                            "/tests/" +
+                            ids[i]
+                          }
+                          variant="light"
+                        >
+                          Редактировать тест
+                        </Button>
+                        <Group gap={10}>
+                          <Switch
+                            label="Виден ученикам"
+                            checked={!assignment.data.hidden}
+                            disabled={
+                              visibility.isPending || removeHomework.isPending
+                            }
+                            onChange={(event) =>
+                              visibility.mutate({
+                                id: ids[i],
+                                hidden: !event.currentTarget.checked,
+                              })
+                            }
+                          />
+                          <ActionIcon
+                            variant="white"
+                            color="red"
+                            size={44}
+                            aria-label={"Удалить ДЗ · " + assignment.data.title}
+                            onClick={() =>
+                              setRemovingHomework({
+                                id: ids[i],
+                                title: assignment.data!.title,
+                              })
+                            }
+                          >
+                            <IconTrash size={18} />
+                          </ActionIcon>
+                        </Group>
+                      </Group>
+                    )}
                   </Paper>
                 ))}
                 {!activeLesson.materials.length && (

@@ -32,7 +32,7 @@ import {
 import { useDirectoryQuery, type Student } from "@/entities/student-directory";
 import { Link } from "react-router";
 import { formatWorkDate } from "@/entities/work";
-import { AssetIcon } from "@/shared/ui/asset-icon";
+import { IconCash } from "@tabler/icons-react";
 import styles from "./students.module.css";
 
 function status(row: LedgerRow) {
@@ -182,6 +182,9 @@ export function StudentPayments({ student }: { student: Student }) {
                     <Table.Td>
                       {remainingAmount(row) > 0 && (
                         <ActionIcon
+                          variant="light"
+                          size={36}
+                          radius="md"
                           aria-label="Отметить оплату"
                           title="Отметить оплату"
                           loading={
@@ -190,7 +193,7 @@ export function StudentPayments({ student }: { student: Student }) {
                           disabled={pay.isPending}
                           onClick={() => pay.mutate(row)}
                         >
-                          <AssetIcon name="lesson-paid" />
+                          <IconCash size={18} />
                         </ActionIcon>
                       )}
                     </Table.Td>

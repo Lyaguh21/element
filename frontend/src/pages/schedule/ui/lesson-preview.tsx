@@ -138,7 +138,7 @@ export function LessonPreview({
             ? `Оплатили ${paid} из ${total}`
             : settled
               ? "Оплачено"
-              : "Не оплачено";
+              : "К оплате";
   const icon = trial
     ? "lesson-gift"
     : settled
@@ -233,7 +233,7 @@ export function LessonPreview({
                 {trial ? "Пробное" : group ? "Группа" : "Индивидуально"}
               </Text>
               <Title order={2} size="h3" style={{ overflowWrap: "anywhere" }}>
-                {name}
+                {item.lesson.title || name}
               </Title>
             </Stack>
             <Group gap={4} wrap="nowrap">

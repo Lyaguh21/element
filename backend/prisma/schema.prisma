@@ -140,6 +140,7 @@ model CourseAsset {
   @@id([courseId, path])
 }
 model CourseTest {
+  hidden Boolean @default(false)
   isHomework Boolean @default(false)
   id              String    @id @default(uuid()) @db.Uuid
   courseId        String    @db.Uuid
@@ -264,6 +265,7 @@ model WorkDelivery {
   reviewedAt   DateTime?      @db.Timestamptz
   answers      Json
   score        Int?
+  reviewPoints Int[]          @default([])
   feedback     String         @default("") @db.VarChar(4000)
   version      Int            @default(1)
   sourceGroupIds String[]     @default([]) @db.Uuid

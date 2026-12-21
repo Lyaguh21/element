@@ -39,13 +39,15 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       ? navigation
       : role === "STUDENT"
         ? ([
-            { path: "/student", label: "Мои работы", icon: "checkbox" },
+            { path: home, label: "Главная", icon: "dashboard" },
             {
               path: "/student/schedule",
               label: "Расписание",
               icon: "calendar",
             },
             { path: "/student/materials", label: "Материалы", icon: "book" },
+            { path: "/student/works", label: "Работы", icon: "checkbox" },
+            { path: "/student/progress", label: "Прогресс", icon: "analytics" },
           ] as const)
         : ([
             { path: home, label: "Главная", icon: "dashboard" },
@@ -55,6 +57,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               label: "Оплата занятий",
               icon: "wallet",
             },
+            { path: "/parent/progress", label: "Прогресс", icon: "analytics" },
           ] as const);
   const { data: works } = useQuery({
     ...teacherWorks,
@@ -91,9 +94,9 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               onClick={onNavigate}
               active={
                 pathname === item.path ||
-                (item.path === "/student"
+                (item.path === "/student/works"
                   ? pathname.startsWith("/student/work/")
-                  : !["/", "/parent"].includes(item.path) &&
+                  : !["/", "/parent", "/student"].includes(item.path) &&
                     pathname.startsWith(item.path + "/"))
               }
               label={item.label}

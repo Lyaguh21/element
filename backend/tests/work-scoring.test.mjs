@@ -136,3 +136,20 @@ test("awards weighted exact and partial points without changing legacy defaults"
     points: [2, 0, 3],
   });
 });
+
+test("fill-in aliases are accepted only in the corresponding gap", () => {
+  const questions = [
+    {
+      type: "fill_blank",
+      text: "___ и ___",
+      options: [],
+      correct: ["этан", "метан"],
+      acceptedAnswers: [
+        ["этан", "C₂H₆"],
+        ["метан", "CH₄"],
+      ],
+    },
+  ];
+  assert.equal(gradeWork(questions, [["c₂h₆", "ch₄"]]).score, 1);
+  assert.equal(gradeWork(questions, [["ch₄", "c₂h₆"]]).score, 0);
+});

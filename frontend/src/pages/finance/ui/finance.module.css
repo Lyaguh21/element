@@ -50,13 +50,21 @@
 .debtRow:hover {
   background: #eef1eb;
 }
-.breakdown,
 .allocation {
   background: #eef1eb;
   border-radius: 16px;
 }
+.debtRow > td:first-child,
+.debtTable th:first-child {
+  padding-inline-start: 12px;
+}
+.debtRow > td:last-child,
+.debtTable th:last-child {
+  padding-inline-end: 12px;
+}
 .breakdown {
-  padding: 8px 16px;
+  background: #eef1eb;
+  padding: 8px 12px;
 }
 .paymentRow {
   padding-block: 6px;
@@ -64,4 +72,18 @@
 }
 .paymentRow + .paymentRow {
   border-top: 1px solid #d7ded3;
+}
+
+.parentGrid {
+  align-items: start;
+}
+.parentGrid th {
+  color: #626d60;
+  font-weight: 400;
+  font-size: 12px;
+}
+@media (min-width: 1000px) {
+  .parentGrid {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 3fr);
+  }
 }

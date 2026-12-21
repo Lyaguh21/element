@@ -137,40 +137,31 @@ export class CoursesService {
         !/\.(docx?|pdf)$/i.test(material.path)
       )
         throw new BadRequestException("Выберите Word или PDF из урока");
-      if (classify(material.path) === "Ответы")
-        throw new BadRequestException(
-          "Выберите файл с заданиями. Ключ будет подключён автоматически.",
-        );
-      const asset = await this.download(cabinetId, id, material.path);
-      const buffer = asset.objectKey
-        ? await readObject(asset.objectKey)
-        : Buffer.from(asset.contents!);
-      const paths = lesson.materials
-        .map((m) => (m.type === "file" ? m.path : m.sourcePath))
-        .filter((p): p is string => !!p);
-      const works = paths.filter(
-        (p) =>
-          p === material.path || !["Ответы", "Материал"].includes(classify(p)),
-      );
+
+      if (classify(material.path) !== "ДЗ")
+        throw new BadRequestException("Выберите документ с домашним заданием");
       if (
-        answerSource !== undefined &&
-        (typeof answerSource !== "string" ||
-          answerSource === source ||
-          !paths.includes(answerSource))
+        typeof answerSource !== "string" ||
+        answerSource === material.path ||
+        !/\.(docx?|pdf|txt|md|png|jpe?g)$/i.test(answerSource) ||
+        !lesson.materials.some(
+          (m) => (m.type === "file" ? m.path : m.sourcePath) === answerSource,
+        )
       )
-        throw new BadRequestException("Выберите файл ответов в этом уроке");
-      const key =
-        answerSource ??
-        answerFor(
-          material.path,
-          paths.filter((p) => classify(p) === "Ответы" && p !== material.path),
-          works,
+        throw new BadRequestException(
+          "Выберите отдельный файл с ответами из этого урока",
         );
-      for (const file of lesson.materials) {
-        if ((file.type === "file" ? file.path : file.sourcePath) === key && key)
-          file.hidden = true;
-      }
-      const answer = key ? await this.download(cabinetId, id, key) : undefined;
+      const read = async (path: string) => {
+        const asset = await this.download(cabinetId, id, path);
+        return asset.objectKey
+          ? readObject(asset.objectKey)
+          : Buffer.from(asset.contents!);
+      };
+      const [buffer, keyBody] = await Promise.all([
+        read(material.path),
+        read(answerSource),
+      ]);
+
       questions = (
         await documentTest(
           this.db,
@@ -178,16 +169,15 @@ export class CoursesService {
           cabinetId,
           buffer,
           material.path.split(".").at(-1)!.toLowerCase(),
-          answer && key
-            ? {
-                path: key,
-                body: answer.objectKey
-                  ? await readObject(answer.objectKey)
-                  : Buffer.from(answer.contents!),
-              }
-            : undefined,
+          { path: answerSource, body: keyBody },
         )
       ).questions;
+      for (const file of lesson.materials)
+        if (
+          (file.type === "file" ? file.path : file.sourcePath) === answerSource
+        )
+          file.hidden = true;
+
       title = material.title.replace(/\.[^.]+$/, "").slice(0, 160) || title;
       material.hidden = true;
       await putObject(
@@ -450,6 +440,10 @@ export class CoursesService {
               .filter((a) => a.lesson === lesson && a.ext !== "json")
               .map((a) => a.path),
           );
+          if (!key && kind === "ДЗ")
+            throw new BadRequestException(
+              "Файл ответов не найден. Выберите его в уроке через «Создать ДЗ из файла».",
+            );
           questions = (
             await documentTest(
               this.db,

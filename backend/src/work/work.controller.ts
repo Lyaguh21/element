@@ -114,12 +114,13 @@ export class WorkController {
     @Body() body: unknown,
   ) {
     const cabinet = await this.tutor(request);
-    const { score, version } = object(body);
+    const { score, version, points } = object(body);
     if (typeof score !== "number" || !Number.isInteger(score))
       throw new BadRequestException("Укажите целый балл");
     return this.work.review(cabinet, id, {
       version: positiveVersion(version),
       score,
+      points,
       feedback: field(body, "feedback", 0, 4000),
     });
   }

@@ -19,10 +19,64 @@ export function applyKey(
 ): DraftQuestion {
   if (question.type === "file_answer") return { ...question, reference };
   const key = reference.trim().replace(/^ответ\s*:\s*/iu, "");
+
+  if (
+    question.type === "single_choice" ||
+    question.type === "multiple_choice"
+  ) {
+    const normalize = (s: string) =>
+      s.trim().toLowerCase().replace(/\s+/gu, " ");
+    const labels = [...source.matchAll(/^\s*([а-яёa-z]|\d+)[.)]\s*(.+)$/gimu)];
+    const options = question.options.map(normalize);
+    const tokens = options.includes(normalize(key))
+      ? [key]
+      : key.split(/\s*[,;]\s*/u);
+    const correct = tokens.map((token) => {
+      const value = normalize(token);
+      const matches = labels.filter((m) => normalize(m[1]) === value);
+      if (matches.length === 1)
+        return options.indexOf(normalize(matches[0][2]));
+      if (options.includes(value)) return options.indexOf(value);
+      if (!labels.length && /^[а-яёa-z]$/iu.test(value)) {
+        const alphabet = /[a-z]/iu.test(value)
+          ? "abcdefghijklmnopqrstuvwxyz"
+          : "абвгдежзиклмнопрстуфхцчшщэюя";
+        const index = alphabet.indexOf(value);
+        if (index >= 0 && index < options.length && index < 8) return index;
+      }
+      if (
+        !matches.length &&
+        /^[1-9]\d?$/.test(value) &&
+        Number(value) <= options.length
+      )
+        return Number(value) - 1;
+      return -1;
+    });
+    if (
+      correct.every((i) => i >= 0) &&
+      new Set(correct).size === correct.length
+    )
+      return {
+        ...question,
+        type: correct.length === 1 ? "single_choice" : "multiple_choice",
+        correct,
+      };
+    return photoQuestion(
+      [question.text, ...question.options].join("\n").slice(0, 12000),
+      reference,
+    );
+  }
   if (question.type === "numeric" && /^[+-]?\d+(?:[,.]\d+)?$/u.test(key)) {
     const target = Number(key.replace(",", "."));
     if (Number.isFinite(target)) return { ...question, target };
   }
+  if (
+    question.type === "short_answer" &&
+    key.length <= 200 &&
+    !/[\n;]/.test(key) &&
+    !key.includes(") ")
+  )
+    return { ...question, correct: [key] };
   if (question.type === "matching") {
     const pairs = key
       .toUpperCase()

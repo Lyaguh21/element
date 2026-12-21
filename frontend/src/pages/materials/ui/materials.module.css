@@ -131,3 +131,17 @@
     min-height: calc(100dvh - 92px);
   }
 }
+
+.catalogPage {
+  min-height: calc(100dvh - 40px);
+}
+@media (max-width: 860px) {
+  .catalogPage {
+    min-height: calc(100dvh - 108px);
+  }
+}
+@media (max-width: 440px) {
+  .catalogPage {
+    min-height: calc(100dvh - 92px);
+  }
+}

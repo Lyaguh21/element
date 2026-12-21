@@ -24,6 +24,7 @@ export type Question = {
   text: string;
   options?: string[];
   correct?: number[] | string[];
+  acceptedAnswers?: string[][];
   left?: string[];
   statements?: string[];
   headers?: string[];
@@ -36,6 +37,7 @@ export type Question = {
   scoring?: "exact" | "ege_1err" | "per_item";
 };
 export type WorkSummary = {
+  homeworkId?: string | null;
   id: string;
   title: string;
   courseTitle: string;
@@ -62,6 +64,8 @@ export type WorkDetails = WorkSummary & {
   points?: (number | null)[];
 };
 export type TeacherWork = WorkSummary & {
+  reviewCount?: number;
+  questionResults?: (boolean | null)[];
   assignmentId: string;
   studentId: string;
   sourceGroupIds: string[];
@@ -73,7 +77,22 @@ export type WorkTemplate = {
   durationMinutes: number;
   questionCount: number;
 };
+export type FamilyCourse = {
+  sectionCount: number;
+  id: string;
+  title: string;
+  lessons: {
+    id: string;
+    title: string;
+    topic: string;
+    done: boolean;
+    path: string;
+    tasks: { id: string; title: string; dueAt: string | null; count: number }[];
+  }[];
+};
 export type FamilySummary = {
+  groups: string[];
+  courses: FamilyCourse[];
   name: string;
   subject: string;
   grade: number;
@@ -120,11 +139,13 @@ export const reviewWork = (
   version: number,
   score: number,
   feedback: string,
+  points: number[],
 ) =>
   api<WorkDetails>(`work/deliveries/${id}/review`, "PUT", {
     version,
     score,
     feedback,
+    points,
   });
 export const gradeSuggestion = (id: string, position: number) =>
   api<{

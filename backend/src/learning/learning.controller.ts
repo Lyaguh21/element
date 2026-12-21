@@ -167,7 +167,8 @@ export class LearningController {
     const cabinetId = await this.tutor(request);
     const task = files?.task?.[0]?.buffer ?? body;
     const answer = files?.answer?.[0];
-    if (answer && !answer.buffer.length)
+    if (!answer) throw new BadRequestException("Выберите файл с ответами");
+    if (!answer.buffer.length)
       throw new BadRequestException("Файл ответов пуст");
     if (
       !["doc", "docx", "pdf"].includes(ext) ||
@@ -175,14 +176,10 @@ export class LearningController {
       !task.length
     )
       throw new BadRequestException("Выберите Word или PDF");
-    return documentTest(
-      this.db,
-      this.openRouter,
-      cabinetId,
-      task,
-      ext,
-      answer ? { path: answer.originalname, body: answer.buffer } : undefined,
-    );
+    return documentTest(this.db, this.openRouter, cabinetId, task, ext, {
+      path: answer.originalname,
+      body: answer.buffer,
+    });
   }
 
   @Post("ai/test-drafts")

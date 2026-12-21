@@ -18,7 +18,13 @@ export type DraftQuestion = (
       options: string[];
       correct: number[];
     }
-  | { type: "fill_blank"; text: string; options: string[]; correct: string[] }
+  | {
+      type: "fill_blank";
+      text: string;
+      options: string[];
+      correct: string[];
+      acceptedAnswers?: string[][];
+    }
   | {
       type: "true_false";
       text: string;
@@ -185,6 +191,21 @@ export function validateTestDraft(input: unknown): Validation<TestDraft> {
     if (type === "fill_blank") {
       const count = statement.split("___").length - 1;
       const bank = options ?? [];
+      const alternatives = question.acceptedAnswers;
+      if (
+        alternatives !== undefined &&
+        (!Array.isArray(alternatives) ||
+          alternatives.length !== count ||
+          !alternatives.every(
+            (row, i) =>
+              strings(row, 1, 24, 800) &&
+              Array.isArray(correct) &&
+              row.includes(correct[i]),
+          ))
+      ) {
+        report("correct", "Укажите допустимые ответы для каждого пропуска");
+        return;
+      }
       if (!count || count > 24 || !strings(correct, count, count, 800))
         report(
           "correct",
@@ -193,7 +214,10 @@ export function validateTestDraft(input: unknown): Validation<TestDraft> {
       else if (
         !strings(bank, 0, 48, 800) ||
         new Set(bank).size !== bank.length ||
-        (bank.length && correct.some((word) => !bank.includes(word)))
+        (bank.length &&
+          (alternatives?.flat() ?? correct).some(
+            (word) => !bank.includes(word),
+          ))
       )
         report(
           "options",
@@ -205,6 +229,9 @@ export function validateTestDraft(input: unknown): Validation<TestDraft> {
           text: statement,
           options: bank,
           correct,
+          ...(alternatives === undefined
+            ? {}
+            : { acceptedAnswers: alternatives }),
           ...weight,
         });
       return;
@@ -283,9 +310,12 @@ export function validateTestDraft(input: unknown): Validation<TestDraft> {
       return;
     }
     if (type === "long_answer" || type === "file_answer") {
-      const { reference, rubric } = question;
-      if (!text(reference, 12_000) || !text(rubric, 4000))
-        report("rubric", "Укажите эталон ответа и критерии проверки");
+      const { reference = "", rubric = "" } = question;
+      if (
+        (reference !== "" && !text(reference, 12_000)) ||
+        (rubric !== "" && !text(rubric, 4000))
+      )
+        report("rubric", "Проверьте длину эталона ответа и критериев");
       else
         questions.push({ type, text: statement, reference, rubric, ...weight });
       return;
@@ -507,9 +537,25 @@ export function validateCourseBundle(
   return issues.length ? { issues } : { value: input as CourseBundle, issues };
 }
 
+export function lessonDone(
+  id: string,
+  tasks: string[],
+  completed: string[],
+  submitted: Set<string>,
+) {
+  return tasks.length
+    ? tasks.every((key) => submitted.has(key))
+    : completed.includes(id);
+}
+
 export function workIds(node: Extract<CourseNode, { type: "lesson" }>) {
   return [
     ...(node.homeworkId ? [node.homeworkId] : []),
     ...(node.homeworkIds ?? []),
   ];
+}
+
+// The date is stored at UTC midnight. The last available instant is 23:59:59.999 Moscow time.
+export function homeworkDeadline(date: Date | null) {
+  return date ? new Date(date.getTime() + 21 * 3600000 - 1) : null;
 }

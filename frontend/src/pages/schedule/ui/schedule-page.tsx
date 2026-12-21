@@ -1,6 +1,7 @@
 import { useActionNotification } from "@/shared/lib/use-action-notification";
 import {
   ActionIcon,
+  Modal,
   Alert,
   Box,
   Button,
@@ -68,7 +69,11 @@ export function SchedulePage() {
       offset,
     );
   });
-  const [view, setView] = useState("timeGridWeek");
+  const [view, setView] = useState(() =>
+    window.matchMedia("(max-width: 640px)").matches
+      ? "timeGridDay"
+      : "timeGridWeek",
+  );
   const [range, setRange] = useState(() => ({
     start: weekStart(date),
     end: addDays(weekStart(date), 7),
@@ -83,14 +88,17 @@ export function SchedulePage() {
       absoluteTime(range.end, offset),
     ),
   );
-  const finance = useQuery(
-    financeRangeQuery(
+  const readonly = account?.role !== "TUTOR";
+  const finance = useQuery({
+    ...financeRangeQuery(
       absoluteTime(range.start, offset),
       absoluteTime(range.end, offset),
     ),
-  );
-  const { data: directory } = useDirectoryQuery();
+    enabled: !readonly,
+  });
+  const { data: directory } = useDirectoryQuery(!readonly);
   const occurrences = result.data ?? [];
+  const chosen = occurrences.find((o) => o.key === preview);
   const week = weekStart(date);
   const weekFrom = absoluteTime(week, offset);
   const weekUntil = absoluteTime(addDays(week, 7), offset);
@@ -134,15 +142,17 @@ export function SchedulePage() {
     <Stack className={styles.page} gap={20}>
       <Group justify="space-between">
         <Title order={1}>Расписание</Title>
-        <Button
-          onClick={() =>
-            setCreating({
-              date: absoluteTime(new Date(`${dayKey(date)}T18:00Z`), offset),
-            })
-          }
-        >
-          Добавить занятие +
-        </Button>
+        {!readonly && (
+          <Button
+            onClick={() =>
+              setCreating({
+                date: absoluteTime(new Date(`${dayKey(date)}T18:00Z`), offset),
+              })
+            }
+          >
+            Добавить занятие +
+          </Button>
+        )}
       </Group>
       <Box className={styles.layout}>
         <Paper className={styles.calendarPanel} p={16} miw={0}>
@@ -228,7 +238,7 @@ export function SchedulePage() {
                   plugins={plugins}
                   locale={ruLocale}
                   timeZone="UTC"
-                  initialView="timeGridWeek"
+                  initialView={view}
                   initialDate={date}
                   firstDay={1}
                   headerToolbar={false}
@@ -240,9 +250,11 @@ export function SchedulePage() {
                   height="auto"
                   stickyHeaderDates
                   dayMaxEvents={3}
-                  selectable={view !== "dayGridMonth"}
+                  selectable={!readonly && view !== "dayGridMonth"}
                   unselectAuto={false}
-                  editable={!save.isPending && view !== "dayGridMonth"}
+                  editable={
+                    !readonly && !save.isPending && view !== "dayGridMonth"
+                  }
                   eventDurationEditable={false}
                   selectAllow={({ start, end }) => {
                     const minutes = (end.getTime() - start.getTime()) / 60_000;
@@ -317,7 +329,7 @@ export function SchedulePage() {
                   }
                   datesSet={({ start, end }) => setRange({ start, end })}
                   dateClick={({ date: start, allDay }) => {
-                    if (allDay)
+                    if (!readonly && allDay)
                       setCreating({
                         date: absoluteTime(
                           new Date(`${dayKey(start)}T18:00Z`),
@@ -327,12 +339,15 @@ export function SchedulePage() {
                   }}
                   events={occurrences.map(({ key, lesson, date }) => ({
                     id: key,
-                    title:
-                      (lesson.kind === "group"
-                        ? directory?.groups
-                        : directory?.students
-                      )?.find(({ id }) => id === lesson.recipient)?.name ??
-                      (lesson.kind === "trial" ? "Пробное занятие" : "Занятие"),
+                    title: readonly
+                      ? lesson.title || "Занятие"
+                      : ((lesson.kind === "group"
+                          ? directory?.groups
+                          : directory?.students
+                        )?.find(({ id }) => id === lesson.recipient)?.name ??
+                        (lesson.kind === "trial"
+                          ? "Пробное занятие"
+                          : "Занятие")),
                     start: wallTime(new Date(date), offset),
                     end: wallTime(
                       new Date(Date.parse(date) + lesson.duration * 60_000),
@@ -351,6 +366,18 @@ export function SchedulePage() {
                       ({ key }) => key === event.id,
                     );
                     if (!item) return event.title;
+                    if (readonly)
+                      return (
+                        <Stack gap={2} p={6} c="ink">
+                          <Text size="xs">
+                            {event.start?.toISOString().slice(11, 16)}–
+                            {event.end?.toISOString().slice(11, 16)}
+                          </Text>
+                          <Text size="xs" fw={600} lineClamp={3}>
+                            {event.title}
+                          </Text>
+                        </Stack>
+                      );
                     const rows =
                       finance.data?.rows.filter(
                         (row) =>
@@ -431,7 +458,31 @@ export function SchedulePage() {
           onSelect={navigate}
         />
       </Box>
-      {(creating || editing) && (
+      {readonly && chosen && (
+        <Modal
+          opened
+          centered
+          radius="xl"
+          title={chosen.lesson.title || "Занятие"}
+          onClose={() => setPreview(undefined)}
+        >
+          <Stack>
+            <Text>
+              {chosen.lesson.kind === "group" ? "Групповое" : "Индивидуальное"}{" "}
+              занятие
+            </Text>
+            <Text>
+              {wallTime(new Date(chosen.date), offset).toLocaleString("ru-RU", {
+                dateStyle: "long",
+                timeStyle: "short",
+                timeZone: "UTC",
+              })}{" "}
+              · {chosen.lesson.duration} мин
+            </Text>
+          </Stack>
+        </Modal>
+      )}
+      {!readonly && (creating || editing) && (
         <LessonForm
           date={editing ? new Date(editing.date) : creating!.date}
           selectedDuration={creating?.duration}

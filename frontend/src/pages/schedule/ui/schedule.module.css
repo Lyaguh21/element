@@ -224,9 +224,15 @@
 @media (max-width: 1150px) {
   .layout {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
   }
-}
-@media (max-width: 600px) {
+  .page {
+    height: auto;
+    min-height: calc(100dvh - 108px);
+  }
+  .calendarPanel {
+    height: max(520px, calc(100dvh - 240px));
+  }
 }
 
 .eventIcons img {

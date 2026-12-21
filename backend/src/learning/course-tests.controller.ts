@@ -4,6 +4,8 @@ import {
   ConflictException,
   Controller,
   Get,
+  Delete,
+  Patch,
   NotFoundException,
   Param,
   ParseUUIDPipe,
@@ -18,10 +20,16 @@ import { field, sessionToken } from "../auth/session-http.js";
 import { Database } from "../database.js";
 import { putObject } from "./bucket.js";
 import { randomUUID } from "node:crypto";
-import { validateTestDraft } from "./import-contracts.js";
+import type { Prisma } from "../generated/prisma/client.js";
+import {
+  validateTestDraft,
+  type CourseBundle,
+  type CourseNode,
+} from "./import-contracts.js";
 
 const projection = {
   isHomework: true,
+  hidden: true,
   id: true,
   title: true,
   courseId: true,
@@ -92,6 +100,67 @@ export class CourseTestsController {
     });
     if (!draft) throw new NotFoundException("Пробник не найден");
     return draft;
+  }
+
+  @Patch(":id/visibility")
+  async visibility(
+    @Req() request: Request,
+    @Param("courseId", ParseUUIDPipe) courseId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body("hidden") hidden: unknown,
+  ) {
+    await this.course(request, courseId);
+    if (typeof hidden !== "boolean")
+      throw new BadRequestException("Укажите видимость задания");
+    const [test] = await this.db.courseTest.updateManyAndReturn({
+      where: { courseId, id, isHomework: true },
+      data: { hidden },
+      select: projection,
+    });
+    if (!test) throw new NotFoundException("Домашнее задание не найдено");
+    return test;
+  }
+
+  @Delete(":id")
+  async remove(
+    @Req() request: Request,
+    @Param("courseId", ParseUUIDPipe) courseId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+  ) {
+    await this.course(request, courseId);
+    return this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Course" WHERE id = ${courseId}::uuid FOR UPDATE`;
+      const course = await tx.course.findUnique({
+        where: { id: courseId },
+        select: { outline: true },
+      });
+      if (!course) throw new NotFoundException("Курс не найден");
+      const deleted = await tx.courseTest.deleteMany({
+        where: { courseId, id, isHomework: true },
+      });
+      if (!deleted.count)
+        throw new NotFoundException("Домашнее задание не найдено");
+      const outline = course.outline as CourseBundle;
+      function unlink(nodes: CourseNode[]) {
+        for (const node of nodes) {
+          if (node.type === "folder") unlink(node.children);
+          else {
+            if (node.homeworkId === id) delete node.homeworkId;
+            if (node.homeworkIds?.includes(id))
+              node.homeworkIds = node.homeworkIds.filter((key) => key !== id);
+          }
+        }
+      }
+      for (const section of outline.sections) unlink(section.children);
+      await tx.course.update({
+        where: { id: courseId },
+        data: {
+          outline: outline as Prisma.InputJsonValue,
+          version: { increment: 1 },
+        },
+      });
+      return { id };
+    });
   }
 
   @Put(":id")

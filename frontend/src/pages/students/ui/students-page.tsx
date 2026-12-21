@@ -1,7 +1,18 @@
+import {
+  IconArrowLeft,
+  IconEdit,
+  IconEye,
+  IconRosetteNumber1,
+  IconRosetteNumber2,
+  IconRosetteNumber3,
+  IconUsers,
+} from "@tabler/icons-react";
+import { GroupLessons, GroupMockAnalytics } from "./group-insights";
 import { LineChart } from "@mantine/charts";
 import { useActionNotification } from "@/shared/lib/use-action-notification";
 import {
   ActionIcon,
+  Anchor,
   Alert,
   Badge,
   Button,
@@ -18,6 +29,7 @@ import {
   Text,
   TextInput,
   Title,
+  ThemeIcon,
   Divider,
   SimpleGrid,
   CloseButton,
@@ -53,7 +65,7 @@ const studentHeaders = [
   "Ученик",
   "Курс / формат",
   "Правильность",
-  "Долг за месяц",
+  "Долг по оплате",
   "Долг по ДЗ",
   "",
 ];
@@ -121,7 +133,10 @@ export function StudentsPage() {
   const [editingGroup, setEditingGroup] = useState<StudyGroup>();
   const [editGroupPage, setEditGroupPage] = useState(false);
   const [accessOpen, setAccessOpen] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmation, setConfirmation] = useState<{
+    id: string;
+    action: "archive" | "restore" | "delete";
+  }>();
   const [editingStudent, setEditingStudent] = useState<Student>();
   const [credentials, setCredentials] = useState<TemporaryAccess[]>([]);
   const notify = useActionNotification();
@@ -306,11 +321,18 @@ export function StudentsPage() {
       ) ?? [];
     const billable = ledger.filter((row) => row.chargeKopecks > 0);
     const paid = billable.filter((row) => remainingAmount(row) <= 0).length;
-    const attempts = bestReviewedAttempts(
-      (work.data ?? []).filter((row) =>
-        row.sourceGroupIds.includes(current.id),
-      ),
+    const groupWorks = (work.data ?? []).filter((row) =>
+      row.sourceGroupIds.includes(current.id),
     );
+    const attempts = bestReviewedAttempts(groupWorks);
+    const ranked = [...members].sort(
+      (a, b) => (b.correctness ?? -1) - (a.correctness ?? -1),
+    );
+    const rankIcons = [
+      IconRosetteNumber1,
+      IconRosetteNumber2,
+      IconRosetteNumber3,
+    ];
     const trend = Array.from({ length: 4 }, (_, index) => {
       const start = from - (3 - index) * 7 * day;
       const reviewed = attempts.filter(
@@ -338,36 +360,56 @@ export function StudentsPage() {
     return (
       <Stack gap={16} className={styles.page}>
         <Paper className={styles.profileCard}>
-          <Group justify="space-between">
-            <Stack gap={6}>
-              <Button
-                component={Link}
-                to="/students?tab=groups"
-                variant="light"
-                w="fit-content"
-              >
-                К списку групп
-              </Button>
-              <Title order={1}>{current.name}</Title>
-              <Text size="sm" c="dimmed">
-                {current.course} · {current.subject} · Участников:{" "}
-                {members.length}
-              </Text>
-            </Stack>
-            {!editGroupPage && (
-              <Group>
-                <Button
+          <Stack gap={12}>
+            <Group justify="space-between">
+              <Group gap={10} wrap="nowrap">
+                <ActionIcon
                   component={Link}
-                  to={"/assignments?group=" + current.id}
+                  to="/students?tab=groups"
+                  size={44}
+                  variant="light"
+                  aria-label="К списку групп"
                 >
-                  Выдать работу
-                </Button>
-                <Button variant="light" onClick={() => setEditGroupPage(true)}>
-                  Редактировать
-                </Button>
+                  <IconArrowLeft size={18} />
+                </ActionIcon>
+                <IconUsers size={22} aria-hidden />
+                <Stack gap={2}>
+                  <Title order={1} fz={24}>
+                    {current.name}
+                  </Title>
+                  <Text size="sm" fw={600} c="dimmed">
+                    {current.course} · {current.subject}
+                  </Text>
+                </Stack>
               </Group>
-            )}
-          </Group>
+              {!editGroupPage && (
+                <Group gap={8}>
+                  <Button
+                    component={Link}
+                    to={"/assignments?group=" + current.id}
+                  >
+                    Выдать задание
+                  </Button>
+                  <ActionIcon
+                    size={44}
+                    variant="light"
+                    aria-label="Редактировать группу"
+                    onClick={() => setEditGroupPage(true)}
+                  >
+                    <IconEdit size={18} />
+                  </ActionIcon>
+                </Group>
+              )}
+            </Group>
+            <Group gap={8}>
+              <Badge tt="none" className={styles.groupAccent}>
+                Участников: {members.length}
+              </Badge>
+              <Badge tt="none" className={styles.groupBadge}>
+                Групповые занятия
+              </Badge>
+            </Group>
+          </Stack>
         </Paper>
         {editGroupPage ? (
           <Paper className={styles.profileCard}>
@@ -436,19 +478,58 @@ export function StudentsPage() {
               <Paper className={styles.profileCard}>
                 <Stack gap={12}>
                   <Title order={2}>Состав группы</Title>
-                  {members.map((member) => (
-                    <Group justify="space-between" key={member.id}>
-                      <Text>{member.name}</Text>
-                      <Button
-                        component={Link}
-                        to={"/students/" + member.id}
-                        variant="light"
-                        size="compact-sm"
-                      >
-                        Профиль
-                      </Button>
-                    </Group>
-                  ))}
+                  {ranked.map((member, index) => {
+                    const Rank = rankIcons[index];
+                    return (
+                      <Stack key={member.id} gap={16}>
+                        {index > 0 && <Divider />}
+                        <Group wrap="nowrap" gap={10}>
+                          {Rank && member.correctness !== null && (
+                            <ThemeIcon
+                              variant="light"
+                              color={["yellow", "blue", "orange"][index]}
+                              size={36}
+                            >
+                              <Rank size={20} />
+                            </ThemeIcon>
+                          )}
+                          <Stack gap={2} flex={1} miw={0}>
+                            <Anchor
+                              component={Link}
+                              to={"/students/" + member.id}
+                              size="sm"
+                              fw={600}
+                              c="black"
+                              underline="hover"
+                            >
+                              {member.name}
+                            </Anchor>
+                            <Text size="xs" c="dimmed">
+                              {member.grade} класс
+                              {member.login && " · " + member.login}
+                            </Text>
+                          </Stack>
+                          <Badge className={styles.groupBadge}>
+                            {member.correctness === null
+                              ? "—"
+                              : member.correctness + " / 100"}
+                          </Badge>
+                          <ActionIcon
+                            component={Link}
+                            to={"/students/" + member.id}
+                            size={40}
+                            radius="xl"
+                            aria-label={"Профиль · " + member.name}
+                          >
+                            <IconEye size={18} />
+                          </ActionIcon>
+                        </Group>
+                      </Stack>
+                    );
+                  })}
+                  <Button ml="auto" onClick={() => setEditGroupPage(true)}>
+                    Редактировать
+                  </Button>
                   {!members.length && (
                     <Text size="sm" c="dimmed">
                       В группе пока нет учеников.
@@ -456,6 +537,13 @@ export function StudentsPage() {
                   )}
                 </Stack>
               </Paper>
+            </SimpleGrid>
+            <SimpleGrid cols={{ base: 1, lg: 2 }}>
+              <GroupMockAnalytics works={groupWorks} />
+              <GroupLessons
+                ledger={ledger}
+                offset={account?.utcOffsetMinutes}
+              />
             </SimpleGrid>
           </Stack>
         )}
@@ -502,23 +590,18 @@ export function StudentsPage() {
                   }
                   disabled={state.archive.isPending}
                   onClick={() =>
-                    state.archive.mutate(
-                      { id: student.id, archived: !student.archived },
-                      {
-                        onSuccess: () =>
-                          notify(
-                            student.archived
-                              ? "Ученик восстановлен"
-                              : "Ученик в архиве",
-                          ),
-                      },
-                    )
+                    setConfirmation({
+                      id: student.id,
+                      action: student.archived ? "restore" : "archive",
+                    })
                   }
                 />
                 <ProfileAction
                   icon="trash"
                   label="Удалить ученика"
-                  onClick={() => setConfirmDelete(true)}
+                  onClick={() =>
+                    setConfirmation({ id: student.id, action: "delete" })
+                  }
                 />
               </Group>
             }
@@ -627,7 +710,7 @@ export function StudentsPage() {
                       clearable
                       value={debt}
                       onChange={setDebt}
-                      w={166}
+                      w={{ base: "100%", xs: 208 }}
                     />
                   </>
                 )}
@@ -705,9 +788,16 @@ export function StudentsPage() {
                                     .join("")}
                                 </Badge>
                                 <Stack gap={2}>
-                                  <Text size="sm" fw={500}>
+                                  <Anchor
+                                    component={Link}
+                                    to={"/students/" + item.id}
+                                    c="black"
+                                    underline="hover"
+                                    size="sm"
+                                    fw={500}
+                                  >
                                     {item.name}
-                                  </Text>
+                                  </Anchor>
                                   <Text size="xs" c="dimmed">
                                     {item.grade} класс
                                     {item.login && ` · ${item.login}`}
@@ -820,58 +910,88 @@ export function StudentsPage() {
           }}
         />
       )}
-      {confirmDelete && student && (
-        <Modal
-          opened
-          centered
-          title="Удалить ученика?"
-          onClose={() => {
-            if (!state.remove.isPending) {
-              setConfirmDelete(false);
-              state.remove.reset();
-            }
-          }}
-        >
-          <Stack gap={12}>
-            <Text size="sm">
-              {student.name} исчезнет из справочника и потеряет доступ. История
-              работ и оплат сохранится.
-            </Text>
-            {state.remove.error && (
-              <Alert color="red" role="alert">
-                {state.remove.error.message}
-              </Alert>
-            )}
-            <Group justify="flex-end">
-              <Button
-                variant="light"
-                disabled={state.remove.isPending}
-                onClick={() => {
-                  setConfirmDelete(false);
-                  state.remove.reset();
-                }}
-              >
-                Отмена
-              </Button>
-              <Button
-                color="red"
-                loading={state.remove.isPending}
-                onClick={() =>
-                  state.remove.mutate(student.id, {
-                    onSuccess: () => {
-                      setConfirmDelete(false);
-                      notify("Ученик удалён");
-                      navigate("/students");
-                    },
-                  })
-                }
-              >
-                Удалить
-              </Button>
-            </Group>
-          </Stack>
-        </Modal>
-      )}
+      {student &&
+        confirmation?.id === student.id &&
+        (() => {
+          const { action } = confirmation;
+          const deleting = action === "delete";
+          const restoring = action === "restore";
+          const mutation = deleting ? state.remove : state.archive;
+          const close = () => {
+            if (mutation.isPending) return;
+            mutation.reset();
+            setConfirmation(undefined);
+          };
+          const success = () => {
+            setConfirmation(undefined);
+            notify(
+              deleting
+                ? "Ученик удалён"
+                : restoring
+                  ? "Ученик восстановлен"
+                  : "Ученик в архиве",
+            );
+            if (deleting) navigate("/students");
+          };
+          return (
+            <Modal
+              opened
+              centered
+              title={
+                deleting
+                  ? "Удалить ученика?"
+                  : restoring
+                    ? "Восстановить ученика?"
+                    : "Переместить ученика в архив?"
+              }
+              onClose={close}
+            >
+              <Stack gap={12}>
+                <Text size="sm">
+                  {student.name}.{" "}
+                  {deleting
+                    ? "Профиль исчезнет из справочника. История работ и оплат сохранится."
+                    : restoring
+                      ? "Профиль вернётся в список активных учеников."
+                      : "Профиль переместится в архив. Его можно восстановить."}
+                </Text>
+                {mutation.error && (
+                  <Alert color="red" role="alert">
+                    {mutation.error.message}
+                  </Alert>
+                )}
+                <Group justify="flex-end">
+                  <Button
+                    variant="light"
+                    disabled={mutation.isPending}
+                    onClick={close}
+                  >
+                    Отмена
+                  </Button>
+                  <Button
+                    color={deleting ? "red" : undefined}
+                    loading={mutation.isPending}
+                    onClick={() => {
+                      if (deleting)
+                        state.remove.mutate(student.id, { onSuccess: success });
+                      else
+                        state.archive.mutate(
+                          { id: student.id, archived: !restoring },
+                          { onSuccess: success },
+                        );
+                    }}
+                  >
+                    {deleting
+                      ? "Удалить"
+                      : restoring
+                        ? "Восстановить"
+                        : "В архив"}
+                  </Button>
+                </Group>
+              </Stack>
+            </Modal>
+          );
+        })()}
       {accessOpen && student && (
         <Modal
           opened

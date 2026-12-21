@@ -1,3 +1,10 @@
+import {
+  homeworkDeadline,
+  workIds,
+  lessonDone,
+  type CourseBundle,
+  type CourseNode,
+} from "../learning/import-contracts.js";
 import { metered } from "../learning/ai-limit.js";
 import {
   BadRequestException,
@@ -50,6 +57,7 @@ function summary(delivery: Delivery) {
   const until = cutoff(delivery);
   return {
     id,
+    homeworkId: delivery.homeworkId,
     title: assignment.title,
     courseTitle: assignment.courseTitle,
     student: student.account.name,
@@ -79,7 +87,10 @@ function detail(delivery: Delivery, tutor: boolean) {
   const waiting = submitted && !visibleResult;
   const points =
     submitted && (tutor || visibleResult)
-      ? gradeWork(questions, delivery.answers as Answer[]).points
+      ? delivery.reviewedAt &&
+        delivery.reviewPoints?.length === questions.length
+        ? delivery.reviewPoints
+        : gradeWork(questions, delivery.answers as Answer[]).points
       : undefined;
   return {
     ...summary(delivery),
@@ -285,13 +296,111 @@ export class WorkService {
 
   async family(account: Account) {
     const student = await this.ownStudent(account);
-    const items = await this.deliveries(student.cabinetId, student.id);
+    const [items, enrollments, memberships] = await Promise.all([
+      this.deliveries(student.cabinetId, student.id),
+      this.db.courseEnrollment.findMany({
+        where: { studentId: student.id, cabinetId: student.cabinetId },
+        orderBy: { lastActivity: { sort: "desc", nulls: "last" } },
+        select: {
+          completed: true,
+          course: {
+            select: {
+              id: true,
+              title: true,
+              outline: true,
+              tests: {
+                where: { isHomework: true, hidden: false },
+                select: {
+                  id: true,
+                  title: true,
+                  availableUntil: true,
+                  questions: true,
+                },
+              },
+            },
+          },
+        },
+      }),
+      this.db.studyGroupMember.findMany({
+        where: { studentId: student.id, cabinetId: student.cabinetId },
+        select: { group: { select: { name: true } } },
+      }),
+    ]);
+    const submitted = new Set(
+      items.flatMap((w) =>
+        w.submittedAt && w.homeworkId ? [w.homeworkId] : [],
+      ),
+    );
+    const courses = enrollments.map(({ completed, course }) => {
+      const lessons: {
+        id: string;
+        title: string;
+        topic: string;
+        done: boolean;
+        path: string;
+        tasks: {
+          id: string;
+          title: string;
+          dueAt: Date | null;
+          count: number;
+        }[];
+      }[] = [];
+      const tests = new Map(
+        course.tests
+          .filter((t) => Array.isArray(t.questions) && t.questions.length)
+          .map((t) => [t.id, t]),
+      );
+      function visit(nodes: CourseNode[], prefix: string, topic: string) {
+        nodes.forEach((node, index) => {
+          const path = prefix + "." + index;
+          if (node.type === "folder")
+            return visit(node.children, path, node.title);
+          const id = node.lessonId ?? path;
+          lessons.push({
+            id,
+            title: node.title,
+            topic,
+            path,
+            done: lessonDone(
+              id,
+              workIds(node).filter((key) => tests.has(key)),
+              completed,
+              submitted,
+            ),
+            tasks: workIds(node).flatMap((key) => {
+              const test = tests.get(key);
+              return test && Array.isArray(test.questions)
+                ? [
+                    {
+                      id: key,
+                      title: test.title,
+                      count: test.questions.length,
+                      dueAt: homeworkDeadline(test.availableUntil),
+                    },
+                  ]
+                : [];
+            }),
+          });
+        });
+      }
+      (course.outline as CourseBundle).sections.forEach((section, index) =>
+        visit(section.children, String(index), section.title),
+      );
+      return {
+        id: course.id,
+        title: course.title,
+        sectionCount: (course.outline as CourseBundle).sections.length,
+        lessons,
+      };
+    });
     return {
       name: student.account.name,
       subject: student.subject,
       grade: student.grade,
       course: student.course,
       works: items,
+      courses,
+      groups: memberships.map((m) => m.group.name),
     };
   }
 
@@ -306,12 +415,32 @@ export class WorkService {
     );
     return settled.map((row) => ({
       ...summary(row),
+
       ...(studentId
         ? row.assignment.durationMinutes && !row.reviewedAt
           ? { score: null }
           : {}
         : {
             studentId: row.studentId,
+            reviewCount: (row.assignment.questions as DraftQuestion[]).filter(
+              ({ type }) => type === "long_answer" || type === "file_answer",
+            ).length,
+            questionResults:
+              row.reviewedAt &&
+              row.sourceGroupIds.length &&
+              !row.homeworkId &&
+              row.assignment.purpose === "INITIAL"
+                ? gradeWork(
+                    row.assignment.questions as DraftQuestion[],
+                    row.answers as Answer[],
+                  ).points.map((points, index) =>
+                    points === null
+                      ? null
+                      : points ===
+                        ((row.assignment.questions as DraftQuestion[])[index]
+                          .maxScore ?? 1),
+                  )
+                : undefined,
             assignmentId: row.root?.assignmentId ?? row.assignmentId,
             sourceGroupIds: row.sourceGroupIds,
           }),
@@ -564,7 +693,12 @@ export class WorkService {
   async review(
     cabinetId: string,
     id: string,
-    input: { version: number; score: number; feedback: string },
+    input: {
+      version: number;
+      score: number;
+      points?: unknown;
+      feedback: string;
+    },
   ) {
     const row = await this.settleExpired(await this.find(cabinetId, id));
     if (!row.submittedAt) throw new ConflictException("Работа ещё не сдана");
@@ -575,11 +709,25 @@ export class WorkService {
       throw new BadRequestException(
         "Оценка выходит за пределы максимального балла",
       );
+    const questions = row.assignment.questions as DraftQuestion[];
+    const points = input.points ?? [];
+    if (
+      input.points !== undefined &&
+      (!Array.isArray(points) ||
+        points.length !== questions.length ||
+        points.some(
+          (p, i) =>
+            !Number.isInteger(p) || p < 0 || p > (questions[i].maxScore ?? 1),
+        ) ||
+        points.reduce((s, p) => s + p, 0) !== input.score)
+    )
+      throw new BadRequestException("Проверьте баллы за задания");
     const result = await this.db.$transaction(async (tx) => {
       const changed = await tx.workDelivery.updateMany({
         where: { id, cabinetId, version: input.version },
         data: {
           reviewedAt: new Date(),
+          reviewPoints: points as number[],
           score: input.score,
           feedback: input.feedback,
           version: { increment: 1 },

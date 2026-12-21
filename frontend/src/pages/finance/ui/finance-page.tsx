@@ -1,3 +1,6 @@
+import QRCode from "react-qr-code";
+import { familyWorks } from "@/entities/work";
+import { useLocation, useNavigate } from "react-router";
 import {
   IconCalendarWeek,
   IconChevronDown,
@@ -78,10 +81,12 @@ function useLedgerMutation() {
 function TransferDetails({
   value,
   parent,
+  summary,
   close,
 }: {
   value: string;
   parent?: boolean;
+  summary?: React.ReactNode;
   close: () => void;
 }) {
   const client = useQueryClient();
@@ -135,12 +140,23 @@ function TransferDetails({
       <Stack>
         {parent ? (
           <>
+            {summary}
+            {details.link && validLink && (
+              <Stack align="center">
+                <Paper p="sm" bg="white">
+                  <QRCode size={164} value={details.link} />
+                </Paper>
+                <Text size="sm">Отсканируйте QR в приложении банка</Text>
+              </Stack>
+            )}
             {details.legacy && (
               <Text style={{ whiteSpace: "pre-wrap" }}>{details.legacy}</Text>
             )}
-            {details.recipient && <Text fw={500}>{details.recipient}</Text>}
-            {details.bank && <Text>{details.bank}</Text>}
-            {details.phone && <Text>{details.phone}</Text>}
+            {details.recipient && (
+              <Text fw={500}>Получатель · {details.recipient}</Text>
+            )}
+            {details.bank && <Text>Банк · {details.bank}</Text>}
+            {details.phone && <Text>Телефон · {details.phone}</Text>}
             {details.link && validLink && (
               <Button
                 component="a"
@@ -665,27 +681,6 @@ function EntryFields({ row, close }: { row: LedgerRow; close: () => void }) {
   );
 }
 
-function PaymentStatus({ row }: { row: LedgerRow }) {
-  return (
-    <Badge
-      variant="light"
-      color={
-        row.reportedAt ? "yellow" : remainingAmount(row) ? "gray" : "green"
-      }
-    >
-      {row.reportedAt
-        ? "На проверке"
-        : !remainingAmount(row)
-          ? row.paidAt
-            ? "Оплачено"
-            : "Без начисления"
-          : row.paidAt
-            ? "Частично оплачено"
-            : "К оплате"}
-    </Badge>
-  );
-}
-
 const plural = new Intl.PluralRules("ru");
 function DebtRow({
   items,
@@ -1061,109 +1056,197 @@ export function FinancePage() {
 
 export function ParentFinance() {
   const [month, setMonth] = useState(dateInMoscow().slice(0, 7));
-  const [details, setDetails] = useState(false);
+  const location = useLocation(),
+    navigate = useNavigate();
+  const [details, setDetails] = useState(location.search.includes("details=1"));
+  const history = location.hash === "#history";
   const query = useQuery(financeQuery(month + "-01"));
-  const { data: account } = useQuery(sessionQuery);
+  const data = useQuery(familyWorks).data;
   const action = useLedgerMutation();
-  const rows = query.data?.rows ?? [];
+  const rows = query.data?.rows ?? [],
+    unpaid = rows.filter((r) => remainingAmount(r) > 0 && !r.reportedAt),
+    reported = rows.filter((r) => r.reportedAt),
+    paid = rows.filter((r) => r.paidKopecks);
+  const total = sum(unpaid, remainingAmount);
   return (
-    <Stack gap={24} className={styles.financePage}>
+    <Stack gap={24}>
       <Group justify="space-between">
-        <Title order={1}>Оплата занятий</Title>
+        <Stack gap={3}>
+          <Title order={1}>Оплата занятий</Title>
+          <Text c="dimmed" size="sm">
+            {data?.name} · {data?.subject} {data?.course}
+          </Text>
+        </Stack>
         <MonthPickerInput
           aria-label="Месяц занятий"
           locale="ru"
           valueFormat="MMMM YYYY"
           value={month + "-01"}
           maxDate={dateInMoscow()}
-          onChange={(value) => {
-            if (value) setMonth(value.slice(0, 7));
-          }}
+          onChange={(v) => v && setMonth(v.slice(0, 7))}
         />
       </Group>
-      <Paper p={24} className={styles.surface}>
-        <Group justify="space-between">
-          <Stack gap={4}>
-            <Text c="dimmed">К оплате за месяц</Text>
-            <Title order={2}>
-              {query.data ? formatMoney(sum(rows, remainingAmount)) : "—"}
-            </Title>
-            {query.data && (
-              <Text size="sm">Получатель · {query.data.recipient}</Text>
-            )}
-          </Stack>
-          <Button onClick={() => setDetails(true)} disabled={!query.data}>
-            Открыть реквизиты
-          </Button>
-        </Group>
-      </Paper>
+      {query.isPending && <Text>Загружаем оплаты…</Text>}
       {(query.error || action.error) && (
-        <Alert color="red" role="alert">
+        <Alert color="red">
           {query.error?.message ?? action.error?.message}
         </Alert>
       )}
-      {query.isPending && <Text role="status">Загружаем оплаты…</Text>}
-      {query.data && !rows.length && (
-        <Text c="dimmed">В этом месяце пока нет завершённых занятий.</Text>
-      )}
-      {[
-        {
-          label: "Неоплаченные занятия",
-          items: rows.filter((row) => remainingAmount(row) && !row.reportedAt),
-        },
-        {
-          label: "Перевод на проверке",
-          items: rows.filter((row) => row.reportedAt),
-        },
-        {
-          label: "История и посещаемость",
-          items: rows.filter((row) => !remainingAmount(row)),
-        },
-      ]
-        .filter(({ items }) => items.length)
-        .map(({ label, items }) => (
-          <Paper key={label} p={24} className={styles.surface}>
-            <Stack gap={12}>
-              <Title order={2}>{label}</Title>
-              {items.map((row) => (
-                <Group
-                  key={row.id}
-                  justify="space-between"
-                  className={styles.details}
-                  p={12}
-                >
-                  <Stack gap={4}>
-                    <Text fw={500}>{lessonKindLabel(row.kind)}</Text>
-                    <Text size="xs" c="dimmed">
-                      {formatWorkDate(row.date, account?.utcOffsetMinutes)}
-                    </Text>
+      {query.data && (
+        <SimpleGrid cols={{ base: 1, md: 2 }} className={styles.parentGrid}>
+          <Stack>
+            {[
+              { title: "Неоплаченные занятия", items: unpaid },
+              { title: "Перевод на проверке", items: reported },
+              { title: "История оплат", items: paid },
+            ].map(({ title, items }) =>
+              items === reported && !items.length ? null : (
+                <Paper key={title} className={styles.surface} p={24}>
+                  <Stack>
+                    <Group justify="space-between">
+                      <Title order={2}>{title}</Title>
+                      <Badge variant="light" color="gray">
+                        {items.length}
+                      </Badge>
+                    </Group>
+                    {items.length ? (
+                      <Table verticalSpacing="md" horizontalSpacing={0}>
+                        <Table.Thead>
+                          <Table.Tr>
+                            <Table.Th>Занятие и дата</Table.Th>
+                            <Table.Th>Стоимость</Table.Th>
+                            <Table.Th>Статус</Table.Th>
+                          </Table.Tr>
+                        </Table.Thead>
+                        <Table.Tbody>
+                          {items.map((r) => (
+                            <Table.Tr key={r.id}>
+                              <Table.Td>
+                                <Text size="sm" fw={600}>
+                                  {r.title || lessonKindLabel(r.kind)} ·{" "}
+                                  {shortDate(r.date)}
+                                </Text>
+                                <Text c="dimmed" size="xs">
+                                  {data?.subject} {data?.course}
+                                  {items === paid &&
+                                    r.paidAt &&
+                                    " · " + shortDate(r.paidAt)}
+                                </Text>
+                              </Table.Td>
+                              <Table.Td fw={600}>
+                                {formatMoney(
+                                  items === paid
+                                    ? r.paidKopecks!
+                                    : remainingAmount(r),
+                                )}
+                              </Table.Td>
+                              <Table.Td>
+                                <Text size="xs" c="dimmed">
+                                  {items === paid
+                                    ? "Оплачено"
+                                    : r.reportedAt
+                                      ? "На проверке"
+                                      : "К оплате"}
+                                </Text>
+                              </Table.Td>
+                            </Table.Tr>
+                          ))}
+                        </Table.Tbody>
+                      </Table>
+                    ) : (
+                      <Text size="sm" c="dimmed">
+                        {items === paid
+                          ? "В этом месяце оплат пока нет"
+                          : "Задолженности за месяц нет"}
+                      </Text>
+                    )}
                   </Stack>
-                  <PaymentStatus row={row} />
-                  <Text>
-                    {formatMoney(remainingAmount(row) || row.paidKopecks || 0)}
-                  </Text>
-                  {!row.reportedAt && remainingAmount(row) > 0 && (
-                    <Button
-                      size="compact-sm"
-                      variant="light"
-                      disabled={action.isPending}
-                      onClick={() =>
-                        action.mutate({ row, change: { action: "report" } })
-                      }
-                    >
-                      Я перевёл оплату
-                    </Button>
-                  )}
-                </Group>
-              ))}
+                </Paper>
+              ),
+            )}
+          </Stack>
+          <Paper p={24} className={styles.surface} bg="var(--element-accent)">
+            <Stack>
+              <Group justify="space-between">
+                <Title order={2}>К оплате</Title>
+                <Badge variant="white" c="black">
+                  СБП
+                </Badge>
+              </Group>
+              <Text fz={36} fw={600}>
+                {formatMoney(total)}
+              </Text>
+              <Text size="sm">Занятий к оплате · {unpaid.length}</Text>
+              <Button w="fit-content" onClick={() => setDetails(true)}>
+                {total ? "Перейти к оплате" : "Открыть реквизиты"}
+              </Button>
+              <Text size="xs">
+                Реквизиты и QR доступны, если их добавил репетитор.
+              </Text>
             </Stack>
           </Paper>
-        ))}
+        </SimpleGrid>
+      )}
+      {history && (
+        <Modal
+          opened
+          centered
+          radius="xl"
+          title="История оплат"
+          onClose={() => navigate("/parent/finances", { replace: true })}
+        >
+          <Stack>
+            {paid.length ? (
+              paid.map((r) => (
+                <Text key={r.id}>
+                  {shortDate(r.paidAt ?? r.date)} · {r.title} ·{" "}
+                  {formatMoney(r.paidKopecks!)}
+                </Text>
+              ))
+            ) : (
+              <Text>За выбранный месяц оплат нет</Text>
+            )}
+          </Stack>
+        </Modal>
+      )}
       {details && query.data && (
         <TransferDetails
           parent
           value={query.data.transferDetails}
-          close={() => setDetails(false)}
+          close={() => {
+            setDetails(false);
+            if (location.search)
+              navigate("/parent/finances", { replace: true });
+          }}
+          summary={
+            <Stack>
+              <Text fw={600} size="lg">
+                К переводу · {formatMoney(total)}
+              </Text>
+              {unpaid.map((row) => (
+                <Group key={row.id} justify="space-between">
+                  <Text size="sm">
+                    {shortDate(row.date)} · {formatMoney(remainingAmount(row))}
+                  </Text>
+                  <Button
+                    variant="light"
+                    disabled={action.isPending}
+                    onClick={() =>
+                      action.mutate({ row, change: { action: "report" } })
+                    }
+                  >
+                    Я перевёл оплату
+                  </Button>
+                </Group>
+              ))}
+              {action.error && (
+                <Alert color="red">{action.error.message}</Alert>
+              )}
+              {action.isSuccess && (
+                <Text>Репетитор получил сообщение о переводе</Text>
+              )}
+            </Stack>
+          }
         />
       )}
     </Stack>

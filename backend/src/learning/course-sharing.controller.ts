@@ -1,5 +1,10 @@
 import { serveAsset } from "./bucket.js";
-import { workIds, validateTestDraft } from "./import-contracts.js";
+import {
+  homeworkDeadline,
+  workIds,
+  lessonDone,
+  validateTestDraft,
+} from "./import-contracts.js";
 import {
   Post,
   BadRequestException,
@@ -157,6 +162,51 @@ export class CourseSharingController {
     } satisfies Prisma.CourseWhereInput;
   }
 
+  private async progressData(courseId: string, studentId?: string) {
+    const tests = await this.db.courseTest.findMany({
+      where: { courseId, isHomework: true, hidden: false },
+      select: { id: true, title: true, questions: true },
+    });
+    const ready = new Map(
+      tests
+        .filter((t) => Array.isArray(t.questions) && t.questions.length)
+        .map((t) => [t.id, t.title]),
+    );
+    const submitted = new Map<string, Set<string>>();
+    if (ready.size) {
+      const rows = await this.db.workDelivery.findMany({
+        where: {
+          studentId,
+          homeworkId: { in: [...ready.keys()] },
+          submittedAt: { not: null },
+        },
+        select: { studentId: true, homeworkId: true },
+      });
+      for (const row of rows) {
+        const ids = submitted.get(row.studentId) ?? new Set<string>();
+        ids.add(row.homeworkId!);
+        submitted.set(row.studentId, ids);
+      }
+    }
+    function completedIds(
+      items: ReturnType<typeof lessons>,
+      student: string,
+      manual: string[],
+    ) {
+      const ids = submitted.get(student) ?? new Set<string>();
+      return items
+        .filter((item) =>
+          lessonDone(
+            item.lessonId!,
+            workIds(item).filter((key) => ready.has(key)),
+            manual,
+            ids,
+          ),
+        )
+        .map((item) => item.lessonId!);
+    }
+    return { ready, completedIds };
+  }
   @Get("courses/:id/progress")
   async progress(
     @Req() request: Request,
@@ -173,12 +223,13 @@ export class CourseSharingController {
       },
     });
     if (!course) throw new NotFoundException();
-    const ids = lessons(course.outline).map((item) => item.lessonId!);
+    const ids = lessons(course.outline);
+    const { completedIds } = await this.progressData(id);
     return course.enrollments.map((row) => ({
       studentId: row.studentId,
       lastActivity: row.lastActivity,
       total: ids.length,
-      done: ids.filter((key) => row.completed.includes(key)).length,
+      done: completedIds(ids, row.studentId, row.completed).length,
     }));
   }
 
@@ -195,16 +246,19 @@ export class CourseSharingController {
       where: { ...where, id },
       select: { outline: true },
     });
-    if (
-      !course ||
-      !lessons(course.outline).some((item) => item.lessonId === key)
-    )
-      throw new NotFoundException();
+    const lesson =
+      course && lessons(course.outline).find((item) => item.lessonId === key);
+    if (!lesson) throw new NotFoundException();
     const complete =
       body &&
       typeof body === "object" &&
       "complete" in body &&
       body.complete === true;
+    if (complete && workIds(lesson).length) {
+      const { ready } = await this.progressData(id, studentId);
+      if (workIds(lesson).some((key) => ready.has(key)))
+        throw new BadRequestException("Сдайте домашнее задание урока");
+    }
     await this.db.courseEnrollment.updateMany({
       where: {
         courseId: id,
@@ -251,14 +305,14 @@ export class CourseSharingController {
     if (!course?.outline) throw new NotFoundException("Курс не найден");
     const { outline, enrollments, ...metadata } = course;
     const items = lessons(outline);
-    const tests = await this.db.courseTest.findMany({
-      where: { courseId: id, isHomework: true },
-      select: { id: true, title: true, questions: true },
-    });
-    const ready = new Map(
-      tests
-        .filter((t) => Array.isArray(t.questions) && t.questions.length)
-        .map((t) => [t.id, t.title]),
+    const { ready, completedIds } = await this.progressData(
+      id,
+      where.enrollments.some.studentId,
+    );
+    const completed = completedIds(
+      items,
+      where.enrollments.some.studentId,
+      enrollments[0].completed,
     );
     for (const item of items) {
       const works = workIds(item)
@@ -270,7 +324,7 @@ export class CourseSharingController {
     }
     return {
       ...metadata,
-      completed: enrollments[0].completed,
+      completed,
       outline: { sections: (outline as CourseBundle).sections },
     };
   }
@@ -310,16 +364,20 @@ export class CourseSharingController {
       });
       if (existing) return existing;
       const test = await tx.courseTest.findFirst({
-        where: { id: testId, courseId: id, isHomework: true },
+        where: { id: testId, courseId: id, isHomework: true, hidden: false },
       });
       const draft = validateTestDraft({ questions: test?.questions }).value;
       if (!test || !draft)
         throw new BadRequestException("Преподаватель ещё не подготовил ДЗ");
       const cabinetId = where.cabinetId;
+      const dueAt = homeworkDeadline(test.availableUntil);
+      if (dueAt && dueAt.getTime() < Date.now())
+        throw new BadRequestException("Срок сдачи задания истёк");
       const assignment = await tx.workAssignment.create({
         data: {
           cabinetId,
           title: test.title,
+          dueAt,
           courseTitle: course.title,
           durationMinutes: test.durationMinutes || null,
           questions: draft.questions,

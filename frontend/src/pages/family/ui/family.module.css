@@ -25,3 +25,21 @@
     padding: 16px;
   }
 }
+
+.dashboard {
+  display: grid;
+  grid-template-columns: minmax(0, 1.24fr) minmax(0, 1fr);
+  gap: 24px 16px;
+}
+.row {
+  padding-block: 12px;
+}
+.row + .row {
+  border-top: 1px solid #d7ded3;
+}
+@media (max-width: 1040px) {
+  .dashboard {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+}

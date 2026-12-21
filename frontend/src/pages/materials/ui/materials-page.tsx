@@ -1,3 +1,4 @@
+import { CourseTile } from "./course-tile";
 import { useActionNotification } from "@/shared/lib/use-action-notification";
 import {
   Group,
@@ -8,12 +9,10 @@ import {
   Button,
   SimpleGrid,
   Badge,
-  ThemeIcon,
-  UnstyledButton,
 } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import { AssetIcon } from "@/shared/ui/asset-icon";
 import { coursesQuery, createCourse, courseQuery } from "@/entities/course";
 import { CourseForm } from "./course-form";
@@ -38,7 +37,7 @@ export function MaterialsPage() {
   });
 
   return (
-    <Stack gap={24}>
+    <Stack gap={24} className={styles.catalogPage}>
       <Group justify="space-between">
         <Stack gap={4}>
           <Title order={1}>Материалы</Title>
@@ -57,7 +56,7 @@ export function MaterialsPage() {
           )}
         </Group>
       </Group>
-      <Paper className={styles.library}>
+      <Paper className={styles.library} flex={1}>
         <Stack gap={16}>
           <Group justify="space-between">
             <Stack gap={4}>
@@ -85,53 +84,20 @@ export function MaterialsPage() {
             (query.data.length ? (
               <SimpleGrid cols={{ base: 1, md: 2, xl: 3 }} spacing={16}>
                 {query.data.map((course) => (
-                  <UnstyledButton
-                    component={Link}
+                  <CourseTile
                     key={course.id}
+                    course={course}
                     to={`/materials/courses/${course.id}`}
-                    className={styles.tile}
-                  >
-                    <Stack gap={12}>
-                      <Group justify="space-between">
-                        <ThemeIcon
-                          size={44}
-                          radius={13}
-                          bg="var(--element-secondary)"
-                        >
-                          <AssetIcon
-                            name={
-                              course.subject === "Биология"
-                                ? "course-dna"
-                                : course.subject === "Химия" &&
-                                    course.direction === "ЕГЭ"
-                                  ? "course-flask"
-                                  : "course-atom"
-                            }
-                          />
-                        </ThemeIcon>
-                        <Badge className={styles.badge}>
-                          {course.direction}
-                        </Badge>
-                      </Group>
-                      <Stack gap={2}>
-                        <Title order={2}>{course.title}</Title>
-                        <Text size="sm" c="dimmed">
-                          Разделов: {course.outline.sections.length} · Уроков:{" "}
-                          {course.outline.sections.reduce(
-                            (sum, section) =>
-                              sum + lessonCount(section.children),
-                            0,
-                          )}
-                        </Text>
-                      </Stack>
-                      <Group justify="space-between">
-                        <Text size="sm" fw={500}>
-                          {course.subject}
-                        </Text>
-                        <AssetIcon name="chevron-right" />
-                      </Group>
-                    </Stack>
-                  </UnstyledButton>
+                    details={
+                      <>
+                        Разделов: {course.outline.sections.length} · Уроков:{" "}
+                        {course.outline.sections.reduce(
+                          (sum, section) => sum + lessonCount(section.children),
+                          0,
+                        )}
+                      </>
+                    }
+                  />
                 ))}
               </SimpleGrid>
             ) : (

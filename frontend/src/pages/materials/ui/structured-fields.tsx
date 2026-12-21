@@ -6,11 +6,16 @@ import {
   Stack,
   Table,
   Text,
-  Textarea,
+  Radio,
   TextInput,
 } from "@mantine/core";
-import { IconPlus, IconTrash } from "@tabler/icons-react";
-import { StructuredAnswer, type Question } from "@/entities/work";
+import {
+  IconArrowDown,
+  IconArrowUp,
+  IconPlus,
+  IconTrash,
+} from "@tabler/icons-react";
+import { type Question } from "@/entities/work";
 
 type Props = { question: Question; update: (question: Question) => void };
 
@@ -157,67 +162,285 @@ function TableFields({ question, update }: Props) {
   );
 }
 
-export function StructuredFields({ question, update }: Props) {
-  if (question.type === "table")
-    return <TableFields question={question} update={update} />;
-  const binary = question.type === "true_false";
-  const matching = question.type === "matching";
-  const options = question.options ?? [];
-  const usable =
-    new Set(options).size === options.length && options.every((s) => s.trim());
+function RemoveRow({
+  index,
+  disabled,
+  onClick,
+}: {
+  index: number;
+  disabled: boolean;
+  onClick: () => void;
+}) {
   return (
-    <Stack gap="sm">
-      {(binary || matching) && (
-        <Textarea
-          label={binary ? "Утверждения" : "Левый столбец"}
-          placeholder="По одному на строку"
-          minRows={3}
-          autosize
-          value={
-            (binary ? question.statements : question.left)?.join("\n") ?? ""
-          }
-          onChange={(e) => {
-            const lines = e.currentTarget.value.split("\n");
+    <ActionIcon
+      color="red"
+      variant="subtle"
+      aria-label={"Удалить строку " + (index + 1)}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <IconTrash size={16} />
+    </ActionIcon>
+  );
+}
+
+function SequenceFields({ question, update }: Props) {
+  const options = question.options ?? [];
+  const correct = question.correct as number[] | undefined;
+  const order =
+    correct?.length === options.length &&
+    new Set(correct).size === options.length &&
+    correct.every((index) => index >= 0 && index < options.length)
+      ? correct
+      : options.map((_, i) => i);
+  const rows = order.map((index) => options[index]);
+  const save = (values: string[]) =>
+    update({ ...question, options: values, correct: values.map((_, i) => i) });
+  const move = (index: number, to: number) => {
+    const next = [...rows];
+    [next[index], next[to]] = [next[to], next[index]];
+    save(next);
+  };
+  return (
+    <Stack gap="xs">
+      <Text fw={500}>Элементы в правильном порядке</Text>
+      {rows.map((value, index) => (
+        <Group wrap="nowrap" key={index} gap={6}>
+          <Text size="sm" w={22}>
+            {index + 1}
+          </Text>
+          <TextInput
+            flex={1}
+            miw={0}
+            aria-label={"Элемент " + (index + 1)}
+            placeholder="Введите элемент"
+            value={value}
+            onChange={(event) =>
+              save(
+                rows.map((item, i) =>
+                  i === index ? event.currentTarget.value : item,
+                ),
+              )
+            }
+          />
+          <ActionIcon
+            variant="light"
+            disabled={index === 0}
+            aria-label={"Поднять элемент " + (index + 1)}
+            onClick={() => move(index, index - 1)}
+          >
+            <IconArrowUp size={16} />
+          </ActionIcon>
+          <ActionIcon
+            variant="light"
+            disabled={index === rows.length - 1}
+            aria-label={"Опустить элемент " + (index + 1)}
+            onClick={() => move(index, index + 1)}
+          >
+            <IconArrowDown size={16} />
+          </ActionIcon>
+          <RemoveRow
+            index={index}
+            disabled={rows.length <= 2}
+            onClick={() => save(rows.filter((_, i) => i !== index))}
+          />
+        </Group>
+      ))}
+      <Button
+        variant="light"
+        w="fit-content"
+        leftSection={<IconPlus size={16} />}
+        disabled={rows.length >= 24}
+        onClick={() => save([...rows, ""])}
+      >
+        Добавить элемент
+      </Button>
+    </Stack>
+  );
+}
+
+function PairFields({ question, update }: Props) {
+  const binary = question.type === "true_false";
+  const options = question.options ?? [];
+  const rows = (binary ? question.statements : question.left) ?? [];
+  const keys = question.correct ?? [];
+  const pairs = rows.map((label, index) => ({
+    label,
+    key: binary
+      ? String(keys[index] ?? -1)
+      : (options[Number(keys[index])] ?? ""),
+  }));
+  const used = new Set(keys.map(Number));
+  const distractors = binary
+    ? []
+    : options.filter((option, index) => option.trim() && !used.has(index));
+  function save(next: typeof pairs) {
+    if (binary) {
+      update({
+        ...question,
+        statements: next.map((row) => row.label),
+        correct: next.map((row) => Number(row.key)),
+      });
+      return;
+    }
+    const bank = [...new Set([...next.map((row) => row.key), ...distractors])];
+    update({
+      ...question,
+      left: next.map((row) => row.label),
+      options: bank,
+      correct: next.map((row) => bank.indexOf(row.key)),
+    });
+  }
+  const set = (index: number, change: Partial<(typeof pairs)[number]>) =>
+    save(pairs.map((pair, i) => (i === index ? { ...pair, ...change } : pair)));
+  return (
+    <Stack gap="xs">
+      <Table.ScrollContainer minWidth={binary ? 380 : 360}>
+        <Table verticalSpacing="sm" withTableBorder withColumnBorders>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>{binary ? "Утверждение" : "Левый столбец"}</Table.Th>
+              <Table.Th w={binary ? 210 : "46%"}>
+                {binary ? "Оценка" : "Правый столбец"}
+              </Table.Th>
+              <Table.Th w={42} />
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {pairs.map((pair, index) => (
+              <Table.Tr key={index}>
+                <Table.Td>
+                  <TextInput
+                    aria-label={
+                      (binary ? "Утверждение " : "Левый элемент ") + (index + 1)
+                    }
+                    placeholder={
+                      binary ? "Введите утверждение" : "Введите элемент"
+                    }
+                    value={pair.label}
+                    onChange={(event) =>
+                      set(index, { label: event.currentTarget.value })
+                    }
+                  />
+                </Table.Td>
+                <Table.Td>
+                  {binary ? (
+                    <Radio.Group
+                      aria-label={"Оценка утверждения " + (index + 1)}
+                      value={pair.key}
+                      onChange={(key) => set(index, { key })}
+                    >
+                      <Group gap={12} wrap="nowrap">
+                        <Radio value="1" label="Верно" />
+                        <Radio value="0" label="Неверно" />
+                      </Group>
+                    </Radio.Group>
+                  ) : (
+                    <TextInput
+                      aria-label={"Правый элемент " + (index + 1)}
+                      placeholder="Введите соответствие"
+                      value={pair.key}
+                      onChange={(event) =>
+                        set(index, { key: event.currentTarget.value })
+                      }
+                    />
+                  )}
+                </Table.Td>
+                <Table.Td>
+                  <RemoveRow
+                    index={index}
+                    disabled={pairs.length <= 2}
+                    onClick={() => save(pairs.filter((_, i) => i !== index))}
+                  />
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
+      <Button
+        variant="light"
+        w="fit-content"
+        leftSection={<IconPlus size={16} />}
+        disabled={pairs.length >= 24}
+        onClick={() => save([...pairs, { label: "", key: binary ? "-1" : "" }])}
+      >
+        {binary ? "Добавить утверждение" : "Добавить пару"}
+      </Button>
+    </Stack>
+  );
+}
+
+function BlankFields({ question, update }: Props) {
+  const count = Math.min(24, question.text.split("___").length - 1);
+  const variants = (value: string) =>
+    Array.from(
+      value.matchAll(/"([^"]+)"|([^\s"]+)/gu),
+      (match) => match[1] ?? match[2],
+    );
+  const format = (values: string[]) =>
+    values
+      .map((value) => (/\s/u.test(value) ? '"' + value + '"' : value))
+      .join(" ");
+  return (
+    <Stack gap="xs">
+      <Text size="sm" c="dimmed">
+        Обозначьте пропуски в тексте тремя подчёркиваниями ___. Введите
+        допустимые ответы через пробел. Фразу из нескольких слов заключите в
+        кавычки.
+      </Text>
+      {question.options?.length ? (
+        <Button
+          variant="light"
+          w="fit-content"
+          onClick={() => update({ ...question, options: [] })}
+        >
+          Перейти на свободный ввод
+        </Button>
+      ) : null}
+      {Array.from({ length: count }, (_, index) => (
+        <TextInput
+          key={index}
+          label={"Ответы для пропуска " + (index + 1)}
+          placeholder="Например, этан C₂H₆"
+          defaultValue={format(
+            question.acceptedAnswers?.[index] ??
+              (question.correct?.[index]
+                ? [String(question.correct[index])]
+                : []),
+          )}
+          onChange={(event) => {
+            const words = variants(event.currentTarget.value);
+            const acceptedAnswers = Array.from({ length: count }, (_, i) =>
+              i === index
+                ? words
+                : (question.acceptedAnswers?.[i] ??
+                  (question.correct?.[i] ? [String(question.correct[i])] : [])),
+            );
             update({
               ...question,
-              [binary ? "statements" : "left"]: lines,
-              correct: lines.map((_, i) => Number(question.correct?.[i] ?? -1)),
+              acceptedAnswers,
+              correct: acceptedAnswers.map((row) => row[0] ?? ""),
+              options: question.options?.length
+                ? [...new Set([...question.options, ...words])]
+                : [],
             });
           }}
         />
-      )}
-      {!binary && (
-        <Textarea
-          label={matching ? "Правый столбец" : "Варианты слов"}
-          placeholder="По одному на строку"
-          minRows={2}
-          autosize
-          description={
-            matching
-              ? "Для каждой строки слева выберите соответствие ниже."
-              : "Обозначьте каждый пропуск в тексте тремя подчёркиваниями ___. Оставьте варианты пустыми для свободного ввода."
-          }
-          value={options.join("\n")}
-          onChange={(e) => {
-            const value = e.currentTarget.value;
-            update({ ...question, options: value ? value.split("\n") : [] });
-          }}
-        />
-      )}
-      <Text fw={500}>Правильные ответы</Text>
-      {binary || usable ? (
-        <StructuredAnswer
-          item={question}
-          value={question.correct ?? []}
-          update={(v) => {
-            if (Array.isArray(v)) update({ ...question, correct: v });
-          }}
-        />
-      ) : (
-        <Text c="dimmed" size="sm">
-          Заполните все строки вариантов без повторов.
-        </Text>
-      )}
+      ))}
     </Stack>
   );
+}
+
+export function StructuredFields(props: Props) {
+  switch (props.question.type) {
+    case "table":
+      return <TableFields {...props} />;
+    case "sequence":
+      return <SequenceFields {...props} />;
+    case "fill_blank":
+      return <BlankFields {...props} />;
+    default:
+      return <PairFields {...props} />;
+  }
 }

@@ -41,6 +41,18 @@ export const router = createBrowserRouter([
         element: <CabinetLayout family />,
         children: [
           {
+            path: "/student/works",
+            lazy: async () => ({
+              Component: (await import("@/pages/family")).FamilyWorks,
+            }),
+          },
+          {
+            path: "/student/progress",
+            lazy: async () => ({
+              Component: (await import("@/pages/family")).FamilyProgress,
+            }),
+          },
+          {
             path: "/student",
             lazy: async () => ({
               Component: (await import("@/pages/family")).FamilyHome,
@@ -55,7 +67,7 @@ export const router = createBrowserRouter([
           {
             path: "/student/schedule",
             lazy: async () => ({
-              Component: (await import("@/pages/family")).FamilyCalendar,
+              Component: (await import("@/pages/schedule")).SchedulePage,
             }),
           },
           {
@@ -104,6 +116,12 @@ export const router = createBrowserRouter([
             path: "/parent/finances",
             lazy: async () => ({
               Component: (await import("@/pages/finance")).ParentFinance,
+            }),
+          },
+          {
+            path: "/parent/progress",
+            lazy: async () => ({
+              Component: (await import("@/pages/family")).FamilyProgress,
             }),
           },
           {

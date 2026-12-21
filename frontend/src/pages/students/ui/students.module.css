@@ -211,3 +211,21 @@
     grid-template-columns: 1fr;
   }
 }
+
+.groupAccent,
+.groupBadge {
+  color: var(--element-ink);
+  font-weight: 500;
+  border-radius: 8px;
+}
+.groupAccent {
+  background: var(--element-accent);
+}
+.groupBadge {
+  background: var(--element-secondary);
+}
+.mockTable th {
+  font-weight: 400;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+}

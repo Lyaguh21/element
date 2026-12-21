@@ -1,5 +1,12 @@
 import {
+  resumeLesson,
+  taskTitle,
+  workTitle,
+} from "@/entities/work/model/student-course";
+import {
+  Box,
   Alert,
+  Avatar,
   Badge,
   Button,
   Divider,
@@ -8,239 +15,727 @@ import {
   Progress,
   SimpleGrid,
   Stack,
+  Table,
   Text,
+  ThemeIcon,
   Title,
 } from "@mantine/core";
+import {
+  IconClock,
+  IconCalendarWeek,
+  IconChevronRight,
+} from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link } from "react-router";
 import { financeQuery, formatMoney, remainingAmount } from "@/entities/finance";
+import { calendarQuery } from "@/entities/calendar";
+import { sessionQuery } from "@/entities/session";
 import {
-  bestReviewedAttempts,
   familyWorks,
   formatWorkDate,
   workStatus,
+  type FamilySummary,
+  type FamilyCourse,
+  type WorkSummary,
 } from "@/entities/work";
-import { sessionQuery } from "@/entities/session";
-import type { WorkSummary } from "@/entities/work";
-import { AssetIcon } from "@/shared/ui/asset-icon";
+import { wallTime, moscowOffset } from "@/shared/config/time-zone";
 import styles from "./family.module.css";
 
-function WorkList({
-  title,
-  rows,
+function pending(data: FamilySummary) {
+  const available = data.courses.flatMap((c) =>
+    c.lessons.flatMap((l) =>
+      l.tasks
+        .filter(
+          (t) =>
+            (!t.dueAt || Date.parse(t.dueAt) >= Date.now()) &&
+            !data.works.some((w) => w.homeworkId === t.id),
+        )
+        .map((t) => ({
+          id: t.id,
+          title: taskTitle(l.title, "Домашнее задание"),
+          courseTitle: c.title,
+          type: "ДЗ",
+          due: t.dueAt,
+          url: "/student/materials/" + c.id + "?lesson=" + l.path,
+          started: false,
+        })),
+    ),
+  );
+  return [
+    ...available,
+    ...data.works
+      .filter((w) => !w.submittedAt && !w.expired)
+      .map((w) => ({
+        id: w.id,
+        title: workTitle(w, data),
+        courseTitle: w.courseTitle,
+        type: w.homeworkId
+          ? "ДЗ"
+          : w.purpose === "INITIAL"
+            ? "Пробник"
+            : "Повторная работа",
+        due: w.cutoff ?? w.dueAt,
+        url: "/student/work/" + w.id,
+        started: !!w.startedAt,
+      })),
+  ].sort((a, b) => (a.due ?? "z").localeCompare(b.due ?? "z"));
+}
+function reviewed(works: WorkSummary[]) {
+  return works
+    .filter((w) => w.reviewedAt && w.score !== null && w.maximum > 0)
+    .sort((a, b) => b.reviewedAt!.localeCompare(a.reviewedAt!));
+}
+function average(works: WorkSummary[]) {
+  return works.length
+    ? Math.round(
+        (works.reduce((n, w) => n + w.score! / w.maximum, 0) * 100) /
+          works.length,
+      )
+    : null;
+}
+const pct = (n: number | null) => (n === null ? "—" : n + "%");
+const context = (data: FamilySummary) =>
+  [
+    data.subject + " " + data.course,
+    ...data.groups.map((g) => "группа «" + g + "»"),
+  ].join(" · ");
+export function CourseCard({
+  course,
   parent,
+  profile,
 }: {
-  title: string;
-  rows: WorkSummary[];
-  parent: boolean;
+  course: FamilyCourse;
+  parent?: boolean;
+  profile?: FamilySummary;
 }) {
-  const { data: account } = useQuery(sessionQuery);
+  const user = useQuery(sessionQuery).data?.id;
+  const done = course.lessons.filter((l) => l.done).length,
+    total = course.lessons.length,
+    next = resumeLesson(course, user);
+  const percent = total ? Math.round((done * 100) / total) : 0;
+  return (
+    <Paper
+      className={styles.panel}
+      bg={parent ? "var(--element-surface)" : "var(--element-accent)"}
+    >
+      <Stack h="100%" justify="space-between">
+        <Group justify="space-between">
+          <Text fw={600}>{parent ? "Мой ребёнок" : "Прогресс по курсу"}</Text>
+          <Badge variant="white" c="black" tt="none">
+            {course.title}
+          </Badge>
+        </Group>
+        <Group justify="space-between">
+          {parent && (
+            <Avatar name={profile?.name} size={54} radius="50%" color="ink" />
+          )}
+          <Stack gap={3} flex={1}>
+            <Title order={2}>{parent ? profile?.name : course.title}</Title>
+            {parent && profile && (
+              <Text size="sm" c="dimmed">
+                {context(profile)}
+              </Text>
+            )}
+            <Text size="sm">
+              Пройдено {done} из {total} уроков
+            </Text>
+          </Stack>
+          <Text fw={600} fz={parent ? 18 : 34}>
+            {pct(percent)}
+          </Text>
+        </Group>
+        <Progress
+          value={percent}
+          color="ink"
+          bg="var(--element-secondary)"
+          size={8}
+        />
+        <Group justify="space-between">
+          {!parent && (
+            <Text fw={600} size="sm">
+              {next
+                ? "Следующий урок · " + next.title
+                : total
+                  ? "Курс пройден"
+                  : "Уроков пока нет"}
+            </Text>
+          )}
+          <Button
+            component={Link}
+            variant={parent ? "light" : "filled"}
+            to={
+              parent
+                ? "/parent/progress"
+                : "/student/materials/" +
+                  course.id +
+                  (next ? "?lesson=" + next.path : "")
+            }
+          >
+            {parent ? "Прогресс по курсу" : next ? "Продолжить" : "Содержание"}
+          </Button>
+        </Group>
+      </Stack>
+    </Paper>
+  );
+}
+function Stats({ data }: { data: FamilySummary }) {
+  const offset = useQuery(sessionQuery).data?.utcOffsetMinutes ?? moscowOffset;
+  const day = (date: Date) => wallTime(date, offset).toISOString().slice(0, 10);
+  const list = pending(data),
+    mean = average(reviewed(data.works));
   return (
     <Paper className={styles.panel}>
-      <Stack gap={14}>
-        <Title order={2}>{title}</Title>
-        {!rows.length && (
-          <Text size="sm" c="dimmed">
-            Здесь пока нет работ.
-          </Text>
-        )}
-        {rows.map((item, index) => (
-          <Stack gap={12} key={item.id}>
-            {index > 0 && <Divider />}
-            <Group justify="space-between" gap={12}>
-              <Group gap={12} wrap="nowrap">
-                <Paper className={styles.secondary} p={10}>
-                  <AssetIcon name="book" />
-                </Paper>
-                <Stack gap={2}>
-                  <Text fw={500} size="sm">
-                    {item.title}
-                  </Text>
-                  <Text c="dimmed" size="xs">
-                    {item.courseTitle}
-                  </Text>
-                </Stack>
-              </Group>
-              <Group gap={8}>
-                {item.purpose === "RETAKE" && (
-                  <Badge variant="light">Повторная попытка</Badge>
-                )}
-                {item.score !== null && (
-                  <Text fw={500} size="sm">
-                    {item.score} из {item.maximum}
-                  </Text>
-                )}
-                {item.dueAt && !item.submittedAt && (
-                  <Text c="dimmed" size="xs">
-                    До {formatWorkDate(item.dueAt, account?.utcOffsetMinutes)}
-                  </Text>
-                )}
-                <Badge
-                  variant="light"
-                  color={item.expired && !item.submittedAt ? "red" : "ink"}
-                >
-                  {workStatus(item)}
-                </Badge>
-                {!parent && (!item.expired || item.submittedAt) && (
-                  <Button
-                    component={Link}
-                    to={`/student/work/${item.id}`}
-                    variant="light"
-                    leftSection={<AssetIcon name="chevron-right" />}
-                  >
-                    {item.submittedAt
-                      ? "Результат"
-                      : item.startedAt
-                        ? "Продолжить"
-                        : "Решить"}
-                  </Button>
-                )}
-              </Group>
-            </Group>
-          </Stack>
-        ))}
+      <Stack justify="space-between" h="100%">
+        <Title order={2}>Учёба в цифрах</Title>
+        <SimpleGrid cols={3}>
+          {[
+            [data.works.filter((w) => w.submittedAt).length, "Сдано работ"],
+            [
+              list.filter(
+                (w) => w.due && day(new Date(w.due)) === day(new Date()),
+              ).length,
+              "Срок сегодня",
+            ],
+            [list.length, "К выполнению"],
+          ].map(([value, label]) => (
+            <Stack key={label} gap={2}>
+              <Text fz={34} fw={600}>
+                {value}
+              </Text>
+              <Text c="dimmed" size="xs">
+                {label}
+              </Text>
+            </Stack>
+          ))}
+        </SimpleGrid>
+        <Divider />
+        <Group justify="space-between">
+          <Text size="sm">Средний балл по тестам</Text>
+          <Text fw={600}>{pct(mean)}</Text>
+        </Group>
+        <Progress color="ink" value={mean ?? 0} />
       </Stack>
     </Paper>
   );
 }
 
 export function FamilyHome({ parent = false }: { parent?: boolean }) {
-  const query = useQuery(familyWorks);
+  const query = useQuery(familyWorks),
+    data = query.data;
+  const offset = useQuery(sessionQuery).data?.utcOffsetMinutes ?? moscowOffset;
+  const [now] = useState(() => new Date());
+  const calendar = useQuery(
+    calendarQuery(
+      new Date(now.getTime() - 86400000),
+      new Date(now.getTime() + 60 * 86400000),
+    ),
+  );
+  const next = calendar.data
+    ?.filter((l) => Date.parse(l.date) + l.lesson.duration * 60000 > Date.now())
+    .sort((a, b) => a.date.localeCompare(b.date))[0];
   const finance = useQuery({ ...financeQuery(), enabled: parent });
-  const attendance = finance.data?.rows.filter(({ attendance }) => attendance);
-  const works = query.data?.works ?? [];
-  const main = works.filter(({ purpose }) => purpose !== "CORRECTION");
-  const submitted = main.filter(({ submittedAt }) => !!submittedAt);
-  const pending = main.filter(({ submittedAt }) => !submittedAt);
-  const reviewed = bestReviewedAttempts(main);
-  const countAssigned = new Set(main.map((item) => item.rootId)).size;
-  const countSubmitted = new Set(submitted.map((item) => item.rootId)).size;
-  const corrections = works.filter(({ purpose }) => purpose === "CORRECTION");
-  const points = reviewed.reduce((sum, { score }) => sum + (score ?? 0), 0);
-  const maximum = reviewed.reduce((sum, { maximum }) => sum + maximum, 0);
-  const last = [...reviewed].sort((a, b) =>
-    (b.reviewedAt ?? "").localeCompare(a.reviewedAt ?? ""),
-  )[0];
-
+  const unpaid =
+    finance.data?.rows.filter((r) => remainingAmount(r) > 0 && !r.reportedAt) ??
+    [];
+  const last = data && reviewed(data.works)[0],
+    deadlines = data
+      ? pending(data)
+          .filter((w) => w.due)
+          .slice(0, 3)
+      : [];
+  const base = parent ? "/parent" : "/student";
+  const date = wallTime(now, offset).toLocaleDateString("ru-RU", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+  });
   return (
     <Stack gap={24}>
       <Stack gap={4}>
-        <Title order={1}>{parent ? "Кабинет родителя" : "Мои работы"}</Title>
-        {query.data && (
-          <Text c="dimmed" size="sm">
-            {query.data.course} · {query.data.subject}
-          </Text>
-        )}
+        <Title order={1}>{parent ? "Кабинет родителя" : "Моя учёба"}</Title>
+        <Text c="dimmed" size="sm">
+          {date[0].toUpperCase() + date.slice(1)}
+        </Text>
       </Stack>
-      {query.isPending && <Text role="status">Загружаем учебные данные…</Text>}
-      {query.error && (
-        <Alert color="red" role="alert">
-          {query.error.message}
-          <Button
-            mt={8}
-            variant="light"
-            onClick={() => {
-              void query.refetch();
-            }}
-          >
-            Повторить
-          </Button>
-        </Alert>
-      )}
-      {query.data && (
+      {query.error && <Alert color="red">{query.error.message}</Alert>}
+      {query.isPending && <Text>Загружаем учебные данные…</Text>}
+      {data && (
         <>
-          {parent && (
-            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16}>
+          <Box className={styles.dashboard}>
+            {data.courses.length ? (
+              <CourseCard
+                course={data.courses[0]}
+                parent={parent}
+                profile={data}
+              />
+            ) : (
               <Paper className={styles.panel}>
-                <Stack gap={16}>
-                  <Title order={2}>Мой ребёнок</Title>
-                  <Text fw={500}>
-                    {query.data.name} · {query.data.grade} класс
+                <Stack>
+                  <Title order={2}>
+                    {parent ? "Мой ребёнок" : "Прогресс по курсу"}
+                  </Title>
+                  <Text fw={600}>
+                    {data.name} · {data.grade} класс
                   </Text>
-                  <Text size="sm" c="dimmed">
-                    Сдано {countSubmitted} из {countAssigned}
-                  </Text>
-                  <Progress
-                    aria-label="Доля сданных работ"
-                    value={
-                      countAssigned ? (countSubmitted / countAssigned) * 100 : 0
-                    }
-                    color="ink.9"
-                  />
+                  <Text>{context(data)}</Text>
+                  <Text c="dimmed">Курс пока не назначен</Text>
                 </Stack>
               </Paper>
-              <Paper className={styles.panel}>
-                <Stack gap={16}>
-                  <Title order={2}>Последний результат</Title>
-                  {last ? (
-                    <>
-                      <Text size="sm">{last.title}</Text>
-                      <Title order={3}>
-                        {last.score} из {last.maximum}
-                      </Title>
-                      <Text c="dimmed" size="xs">
-                        По лучшим проверенным попыткам:{" "}
-                        {Math.round((points / maximum) * 100)}%
-                      </Text>
-                    </>
-                  ) : (
-                    <Text size="sm" c="dimmed">
-                      Проверенных работ пока нет.
-                    </Text>
-                  )}
-                </Stack>
-              </Paper>
-              <Paper className={styles.panel}>
-                <Stack gap={12}>
+            )}
+            {parent ? (
+              <Paper className={styles.panel} bg="var(--element-accent)">
+                <Stack>
                   <Title order={2}>Оплата занятий</Title>
-                  {finance.data && (
-                    <Text>
-                      К оплате за месяц ·{" "}
-                      {formatMoney(
-                        finance.data.rows.reduce(
-                          (total, row) => total + remainingAmount(row),
-                          0,
-                        ),
-                      )}
-                    </Text>
-                  )}
-                  {attendance && (
-                    <Text size="sm" c="dimmed">
-                      Посещено{" "}
-                      {
-                        attendance.filter((row) => row.attendance === "PRESENT")
-                          .length
-                      }{" "}
-                      из {attendance.length} отмеченных занятий
-                    </Text>
-                  )}
-                  <Button
-                    component={Link}
-                    to="/parent/finances"
-                    variant="light"
-                    w="fit-content"
-                  >
-                    Открыть оплаты
-                  </Button>
+                  <Text fz={36} fw={600}>
+                    {finance.data
+                      ? formatMoney(
+                          unpaid.reduce((n, r) => n + remainingAmount(r), 0),
+                        )
+                      : "—"}
+                  </Text>
+                  <Text size="sm">
+                    {finance.error?.message ??
+                      "К оплате за месяц · " + unpaid.length + " зан."}
+                  </Text>
+                  <Text size="xs">
+                    Перевод по реквизитам в приложении банка.
+                  </Text>
+                  <Group gap={8}>
+                    <Button component={Link} to="/parent/finances?details=1">
+                      Реквизиты и QR
+                    </Button>
+                    <Button
+                      component={Link}
+                      variant="white"
+                      to="/parent/finances#history"
+                    >
+                      История оплат
+                    </Button>
+                  </Group>
                 </Stack>
               </Paper>
-            </SimpleGrid>
-          )}
-          <WorkList
-            title={parent ? "Ближайшие дедлайны" : "К выполнению"}
-            rows={pending}
-            parent={parent}
-          />
-          <WorkList title="Сданные работы" rows={submitted} parent={parent} />
-          {!!corrections.length && (
-            <WorkList
-              title="Работа над ошибками"
-              rows={corrections}
-              parent={parent}
-            />
-          )}
+            ) : (
+              <Stats data={data} />
+            )}
+            <Paper className={styles.panel}>
+              <Stack h="100%" justify="space-between">
+                <Group justify="space-between">
+                  <Title order={2}>
+                    {parent ? "Ближайшее" : "Следующее"} занятие
+                  </Title>
+                  <IconCalendarWeek size={20} />
+                </Group>
+                {next ? (
+                  <Stack gap={6}>
+                    <Text fz={32} fw={600}>
+                      {next.lesson.title || "Занятие"}
+                    </Text>
+                    <Text fw={500} size="sm">
+                      {formatWorkDate(next.date, offset)}–
+                      {wallTime(
+                        new Date(
+                          Date.parse(next.date) + next.lesson.duration * 60000,
+                        ),
+                        offset,
+                      )
+                        .toISOString()
+                        .slice(11, 16)}
+                    </Text>
+                    <Text size="sm" c="dimmed">
+                      {context(data)}
+                    </Text>
+                  </Stack>
+                ) : (
+                  <Text c="dimmed">
+                    {calendar.error?.message ??
+                      (calendar.isPending
+                        ? "Загружаем…"
+                        : "В ближайшие 60 дней занятий нет")}
+                  </Text>
+                )}
+                <Button
+                  component={Link}
+                  w="fit-content"
+                  variant="light"
+                  leftSection={<IconChevronRight size={16} />}
+                  to={
+                    base +
+                    "/schedule" +
+                    (next ? "?date=" + encodeURIComponent(next.date) : "")
+                  }
+                >
+                  Открыть расписание
+                </Button>
+              </Stack>
+            </Paper>
+            <Paper className={styles.panel}>
+              <Stack gap={12}>
+                <Group justify="space-between">
+                  <Title order={2}>
+                    {parent ? "Последний результат" : "Последняя работа"}
+                  </Title>
+                  {last && (
+                    <Badge color="gray" variant="light">
+                      Проверено
+                    </Badge>
+                  )}
+                </Group>
+                {last ? (
+                  <>
+                    <Text fw={600}>{last.title}</Text>
+                    <Text size="sm" c="dimmed">
+                      Проверено {formatWorkDate(last.reviewedAt!, offset)}
+                    </Text>
+                    <Title order={2}>
+                      {last.score} из {last.maximum} · {pct(average([last]))}
+                    </Title>
+                    <Button
+                      w="fit-content"
+                      component={Link}
+                      to={
+                        parent ? "/parent/progress" : "/student/work/" + last.id
+                      }
+                      variant="light"
+                    >
+                      {parent ? "Подробнее" : "Посмотреть"}
+                    </Button>
+                  </>
+                ) : (
+                  <Text c="dimmed">Проверенных работ пока нет</Text>
+                )}
+              </Stack>
+            </Paper>
+          </Box>
+          <Paper className={styles.panel}>
+            <Stack>
+              <Title order={2}>Ближайшие дедлайны</Title>
+              {!deadlines.length && (
+                <Text c="dimmed">Ближайших сроков сдачи нет</Text>
+              )}
+              {deadlines.map((w) => (
+                <Group key={w.id} wrap="nowrap" className={styles.row}>
+                  <ThemeIcon variant="light" color="ink" size={40}>
+                    <IconClock size={20} />
+                  </ThemeIcon>
+                  <Stack gap={2} flex={1}>
+                    {parent ? (
+                      <Text fw={600}>{w.title}</Text>
+                    ) : (
+                      <Text component={Link} to={w.url} fw={600}>
+                        {w.title}
+                      </Text>
+                    )}
+                    <Text size="xs" c="dimmed">
+                      {w.courseTitle}
+                    </Text>
+                  </Stack>
+                  <Badge
+                    tt="none"
+                    color={
+                      Date.parse(w.due!) < Date.now() + 86400000
+                        ? "red"
+                        : "gray"
+                    }
+                    variant="light"
+                  >
+                    {formatWorkDate(w.due!, offset)}
+                  </Badge>
+                </Group>
+              ))}
+            </Stack>
+          </Paper>
         </>
       )}
+    </Stack>
+  );
+}
+
+function Results({ data, parent }: { data: FamilySummary; parent: boolean }) {
+  const offset = useQuery(sessionQuery).data?.utcOffsetMinutes;
+  const rows = data.works.filter((w) => w.submittedAt || w.expired);
+  return (
+    <Paper className={styles.panel}>
+      <Stack>
+        <Title order={2}>Сданные работы</Title>
+        {!rows.length ? (
+          <Text c="dimmed">Результатов пока нет</Text>
+        ) : (
+          <Table.ScrollContainer minWidth={530}>
+            <Table verticalSpacing="md">
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Работа</Table.Th>
+                  <Table.Th>Статус</Table.Th>
+                  <Table.Th>Баллы</Table.Th>
+                  {!parent && <Table.Th />}
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {rows.map((w) => (
+                  <Table.Tr key={w.id}>
+                    <Table.Td>
+                      <Text fw={600}>{workTitle(w, data)}</Text>
+                      <Text c="dimmed" size="xs">
+                        {w.courseTitle}
+                        {w.submittedAt &&
+                          " · " + formatWorkDate(w.submittedAt, offset)}
+                      </Text>
+                    </Table.Td>
+                    <Table.Td>{workStatus(w)}</Table.Td>
+                    <Table.Td>
+                      {w.score === null ? "—" : w.score + " из " + w.maximum}
+                    </Table.Td>
+                    {!parent && (
+                      <Table.Td ta="right">
+                        <Button
+                          component={Link}
+                          to={"/student/work/" + w.id}
+                          variant="light"
+                        >
+                          Результат
+                        </Button>
+                      </Table.Td>
+                    )}
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        )}
+      </Stack>
+    </Paper>
+  );
+}
+export function FamilyWorks() {
+  const { data, error } = useQuery(familyWorks);
+  const offset = useQuery(sessionQuery).data?.utcOffsetMinutes;
+  if (!data) return <Text>{error?.message ?? "Загружаем работы…"}</Text>;
+  const tasks = pending(data);
+  return (
+    <Stack gap={24}>
+      <Stack gap={4}>
+        <Title order={1}>Мои работы</Title>
+        <Text c="dimmed">{context(data)}</Text>
+      </Stack>
+      <Paper className={styles.panel}>
+        <Stack>
+          <Title order={2}>К выполнению</Title>
+          {!tasks.length ? (
+            <Text c="dimmed">Новых работ нет</Text>
+          ) : (
+            <Table.ScrollContainer minWidth={560}>
+              <Table verticalSpacing="md">
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>Работа</Table.Th>
+
+                    <Table.Th>Срок сдачи</Table.Th>
+                    <Table.Th />
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {tasks.map((w) => (
+                    <Table.Tr key={w.id}>
+                      <Table.Td>
+                        <Text fw={600}>{w.title}</Text>
+                        <Text size="xs" c="dimmed">
+                          {w.courseTitle}
+                        </Text>
+                      </Table.Td>
+
+                      <Table.Td>
+                        {w.due ? formatWorkDate(w.due, offset) : "Без срока"}
+                      </Table.Td>
+                      <Table.Td ta="right">
+                        <Button
+                          component={Link}
+                          to={w.url}
+                          variant={w.started ? "filled" : "light"}
+                          miw={140}
+                        >
+                          {w.started ? "Продолжить" : "Перейти"}
+                        </Button>
+                      </Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
+          )}
+        </Stack>
+      </Paper>
+      <Results data={data} parent={false} />
+    </Stack>
+  );
+}
+function ParentMonth() {
+  const { data, error } = useQuery(financeQuery());
+  if (!data)
+    return (
+      <Text c="dimmed">{error?.message ?? "Загружаем данные о занятиях…"}</Text>
+    );
+  const past = data.rows.filter((row) => Date.parse(row.date) <= Date.now());
+  const attended = past.filter((r) => r.attendance === "PRESENT").length;
+  const missed = past.filter((r) => r.attendance === "ABSENT").length;
+  const excused = past.filter((r) => r.attendance === "EXCUSED").length;
+  return (
+    <SimpleGrid cols={{ base: 1, sm: 2 }}>
+      <Paper className={styles.panel}>
+        <Stack gap="xs">
+          <Title order={2}>Посещаемость за месяц</Title>
+          <Text>
+            Посещено · {attended} · Пропущено · {missed}
+          </Text>
+          <Text c="dimmed" size="sm">
+            По уважительной причине · {excused} · Без отметки ·{" "}
+            {past.length - attended - missed - excused}
+          </Text>
+        </Stack>
+      </Paper>
+      <Paper className={styles.panel}>
+        <Stack gap="xs">
+          <Title order={2}>Оплата за месяц</Title>
+          <Text>
+            Оплачено ·{" "}
+            {formatMoney(
+              data.rows.reduce((sum, r) => sum + (r.paidKopecks ?? 0), 0),
+            )}
+          </Text>
+          <Button
+            component={Link}
+            to="/parent/finances"
+            variant="light"
+            w="fit-content"
+          >
+            Оплата занятий
+          </Button>
+        </Stack>
+      </Paper>
+    </SimpleGrid>
+  );
+}
+export function FamilyProgress() {
+  const { data, error } = useQuery(familyWorks);
+  const parent = useQuery(sessionQuery).data?.role === "PARENT";
+  if (!data) return <Text>{error?.message ?? "Загружаем прогресс…"}</Text>;
+  const results = reviewed(data.works);
+  const mocks = results.filter((w) => !w.homeworkId && w.purpose === "INITIAL");
+  return (
+    <Stack gap={20}>
+      <Stack gap={4}>
+        <Title order={1}>
+          {parent ? "Прогресс ребёнка" : "Прогресс по курсу"}
+        </Title>
+        <Text c="dimmed">
+          {data.name} · {context(data)}
+        </Text>
+      </Stack>
+      <Stats data={data} />
+      {parent && <ParentMonth />}
+      <Paper className={styles.panel}>
+        <Stack gap="xs">
+          <Title order={2}>Пробники</Title>
+          {mocks.length ? (
+            <Group justify="space-between">
+              <Text>Проверено · {mocks.length}</Text>
+              <Text>Средний результат · {pct(average(mocks))}</Text>
+              <Text>
+                Последний · {mocks[0].title} · {mocks[0].score} из{" "}
+                {mocks[0].maximum}
+              </Text>
+            </Group>
+          ) : (
+            <Text c="dimmed">Проверенных пробников пока нет</Text>
+          )}
+        </Stack>
+      </Paper>
+      {data.courses.map((course) => {
+        const done = course.lessons.filter((l) => l.done).length,
+          next = course.lessons.find((l) => !l.done);
+        return (
+          <Paper className={styles.panel} key={course.id}>
+            <Stack>
+              <Group justify="space-between">
+                <Title order={2}>{course.title}</Title>
+                <Text>
+                  Пройдено {done} из {course.lessons.length} уроков
+                </Text>
+              </Group>
+              <Progress
+                color="ink"
+                value={(100 * done) / (course.lessons.length || 1)}
+              />
+              {course.lessons.map((l, i) => (
+                <Group
+                  className={styles.row}
+                  key={l.id}
+                  justify="space-between"
+                >
+                  <Stack gap={3}>
+                    <Text fw={600}>{l.title}</Text>
+                    <Text c="dimmed" size="sm">
+                      {l.topic} · урок {i + 1}
+                    </Text>
+                  </Stack>
+                  <Group>
+                    <Badge variant="light" color={l.done ? "green" : "gray"}>
+                      {l.done
+                        ? "Пройден"
+                        : l === next
+                          ? "Следующий урок"
+                          : "Впереди"}
+                    </Badge>
+                    {!parent && (
+                      <Button
+                        variant="light"
+                        component={Link}
+                        to={
+                          "/student/materials/" +
+                          course.id +
+                          "?lesson=" +
+                          l.path
+                        }
+                      >
+                        Открыть урок
+                      </Button>
+                    )}
+                  </Group>
+                </Group>
+              ))}
+            </Stack>
+          </Paper>
+        );
+      })}
+      {!data.courses.length && <Text c="dimmed">Нет назначенных курсов</Text>}
+      {results.length > 0 && (
+        <Paper className={styles.panel}>
+          <Stack>
+            <Title order={2}>Динамика правильности</Title>
+            {[3, 2, 1, 0].map((n) => {
+              const start = Date.now() - (n + 1) * 604800000;
+              const mean = average(
+                results.filter(
+                  (w) =>
+                    Date.parse(w.reviewedAt!) >= start &&
+                    Date.parse(w.reviewedAt!) < start + 604800000,
+                ),
+              );
+              return (
+                <Group key={n}>
+                  <Text size="sm" w={86}>
+                    {new Date(start).toLocaleDateString("ru-RU")}
+                  </Text>
+                  <Progress flex={1} color="ink" value={mean ?? 0} />
+                  <Text w={48}>{pct(mean)}</Text>
+                </Group>
+              );
+            })}
+          </Stack>
+        </Paper>
+      )}
+      <Results data={data} parent={parent} />
     </Stack>
   );
 }

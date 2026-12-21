@@ -1,0 +1,76 @@
+.reader,
+.contents {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  align-items: start;
+}
+.contents {
+  grid-template-columns: minmax(250px, 30%) minmax(0, 1fr);
+  align-items: stretch;
+}
+.topic,
+.lesson,
+.file {
+  border-radius: 16px;
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+.topic,
+.lesson:hover,
+.file:hover {
+  background: var(--element-secondary);
+}
+.topic[aria-pressed="true"],
+.file[data-active] {
+  background: var(--element-accent);
+}
+.symbol {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  flex-shrink: 0;
+}
+.file {
+  flex: 1;
+  font-size: 14px;
+  padding: 10px;
+  border-radius: 12px;
+}
+@media (max-width: 960px) {
+  .contents,
+  .reader {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 961px) and (min-height: 560px) {
+  .lessonPage {
+    height: calc(100dvh - 40px);
+  }
+  .lessonPage > .reader {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .reader > * {
+    max-height: 100%;
+    overflow: auto;
+    min-height: 0;
+  }
+  .reader > :first-child {
+    container-type: size;
+    height: 100%;
+    padding: 16px;
+  }
+  .reader > :first-child img {
+    max-height: calc(100cqh - 48px) !important;
+    object-fit: contain;
+  }
+  .reader > :last-child > * {
+    flex-shrink: 0;
+    padding: 18px;
+  }
+}

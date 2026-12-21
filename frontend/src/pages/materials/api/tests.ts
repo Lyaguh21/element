@@ -4,6 +4,7 @@ import type { Question } from "@/entities/work";
 
 export type CourseTest = {
   isHomework: boolean;
+  hidden: boolean;
   id: string;
   courseId: string;
   title: string;
@@ -49,3 +50,11 @@ export const testGenerate = (source: string, instructions: string) =>
     source,
     instructions,
   });
+
+export const setHomeworkVisibility = (
+  courseId: string,
+  id: string,
+  hidden: boolean,
+) => api<CourseTest>(`${root(courseId)}/${id}/visibility`, "PATCH", { hidden });
+export const deleteHomework = (courseId: string, id: string) =>
+  api<{ id: string }>(`${root(courseId)}/${id}`, "DELETE");
