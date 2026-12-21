@@ -1,8 +1,14 @@
+import { OpenRouterSettings, aiUsageKey, fetchAiUsage } from "@/shared/ui/openrouter-settings";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { useNavigate } from "react-router";
 import type { Question } from "@/entities/work";
 import type { CourseNode } from "@/entities/course";
 import { newTest, saveTest } from "../api/tests";
 import {
+  Box,
+  Loader,
+  Tooltip,
   Button,
   Checkbox,
   Popover,
@@ -19,7 +25,7 @@ import {
   ThemeIcon,
 } from "@mantine/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Course } from "@/entities/course";
 import { api } from "@/shared/api/http";
 import {
@@ -29,8 +35,25 @@ import {
   IconChevronDown,
   IconChevronRight,
   IconInfinity,
+  IconInfoCircle,
 } from "@tabler/icons-react";
 import styles from "./materials.module.css";
+
+type ChatRequest = {
+  question: string;
+  sources: string[];
+  version: number;
+  mode: "chat" | "test" | "auto";
+  current?: Question[];
+  history: string;
+};
+type Message = {
+  request: ChatRequest;
+  base?: Question[];
+  answer?: string;
+  error?: string;
+  attachments: string[];
+};
 
 function sourceOptions(course: Course) {
   const items: { label: string; value: string; folder: boolean }[] = [];
@@ -73,11 +96,17 @@ export function CourseAssistant({
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const options = sourceOptions(course);
-  const [proposal, setProposal] = useState<Question[]>();
+  const [suggestion, setSuggestion] = useState<{
+    questions: Question[];
+    base?: Question[];
+  }>();
+  const proposal =
+    suggestion?.base === current ? suggestion?.questions : undefined;
   const accept = useMutation({
     mutationFn: async (questions: Question[]) => {
       if (apply) {
         apply(questions);
+        setSuggestion(undefined);
         onClose();
         return;
       }
@@ -91,54 +120,114 @@ export function CourseAssistant({
   });
   const [question, setQuestion] = useState("");
   const [sources, setSources] = useState<string[]>([]);
-  const [messages, setMessages] = useState<
-    { question: string; answer: string }[]
-  >([]);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const viewport = useRef<HTMLDivElement>(null);
+  const isEditor = apply !== undefined;
+  const [keySettings, setKeySettings] = useState(false);
   const usage = useQuery({
-    queryKey: ["ai-usage", course.id],
+    queryKey: aiUsageKey,
     enabled: opened,
     refetchInterval: opened ? 30000 : false,
-    queryFn: () =>
-      api<{ used: number; limit: number | null }>("learning/ai/usage"),
+    queryFn: fetchAiUsage,
   });
   const exhausted =
     usage.data &&
     usage.data.limit !== null &&
     usage.data.used >= usage.data.limit;
+
   const ask = useMutation({
     onSettled: () => {
       void usage.refetch();
     },
-    mutationFn: (text: string) => {
-      const mode =
-        /(?:созда|созд[а-я]*|напиш|придум|состав|сдела|подготов|сгенер|добав|измени|редактир|замени|удал|исправ|перепиш|передела)/iu.test(
-          text,
-        ) &&
-        (proposal || apply || /тест|вопрос|задани|пробник|дз/iu.test(text))
-          ? "test"
-          : "chat";
-      return api<{ answer: string; questions?: Question[] }>(
+    mutationFn: ({
+      request,
+    }: {
+      index: number;
+      request: ChatRequest;
+      base?: Question[];
+    }) =>
+      api<{ answer: string; questions?: Question[] }>(
         `learning/courses/${course.id}/ai-chat`,
         "POST",
-        {
-          question: text,
-          version: course.version,
-          sources,
-          mode,
-          current:
-            mode === "test"
-              ? (proposal ?? (current?.length ? current : undefined))
-              : undefined,
-          history: JSON.stringify(messages.slice(-6)).slice(-8000),
-        },
+        request,
+      ),
+    onSuccess: ({ answer, questions }, { index, base }) => {
+      if (questions) setSuggestion({ questions, base });
+      setMessages((previous) =>
+        previous.map((message, position) =>
+          position === index
+            ? { ...message, answer, error: undefined }
+            : message,
+        ),
       );
     },
-    onSuccess: ({ answer, questions }, text) => {
-      if (questions) setProposal(questions);
-      setMessages((current) => [...current, { question: text, answer }]);
-      setQuestion("");
+    onError: (error, { index }) => {
+      setMessages((previous) =>
+        previous.map((message, position) =>
+          position === index ? { ...message, error: error.message } : message,
+        ),
+      );
     },
   });
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      if (viewport.current)
+        viewport.current.scrollTop = viewport.current.scrollHeight;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [messages, opened, proposal]);
+
+  function submit() {
+    const text = question.trim();
+    if (!text || exhausted || ask.isPending) return;
+    const editing =
+      /(?:созда|напиш|придум|состав|сдела|подготов|сгенер|добав|измени|редактир|замени|удал|исправ|перепиш|передела|сократ|убери|оставь)/iu.test(
+        text,
+      );
+    const mode = isEditor
+      ? "auto"
+      : editing && (proposal || /тест|вопрос|задани|пробник|дз/iu.test(text))
+        ? "test"
+        : "chat";
+    const history = messages
+      .flatMap(({ request, answer }) =>
+        answer === undefined
+          ? []
+          : [
+              {
+                question: request.question.slice(0, 500),
+                answer: answer.slice(0, 650),
+              },
+            ],
+      )
+      .slice(-4);
+    while (JSON.stringify(history).length > 8000) history.shift();
+    const request: ChatRequest = {
+      question: text,
+      version: course.version,
+      sources,
+      mode,
+      current:
+        mode !== "chat"
+          ? (proposal ?? (current?.length ? current : undefined))
+          : undefined,
+      history: JSON.stringify(history),
+    };
+    const attachments = sources.map(
+      (source) =>
+        options.find((option) => option.value === source)?.label ?? source,
+    );
+    setMessages((previous) => [
+      ...previous,
+      { request, attachments, base: current },
+    ]);
+    setQuestion("");
+    setSources([]);
+    setSourcesOpen(false);
+    ask.mutate({ index: messages.length, request, base: current });
+  }
 
   return (
     <Drawer
@@ -158,15 +247,35 @@ export function CourseAssistant({
             <IconSparkles size={23} fill="white" color="white" />
           </ThemeIcon>
           <Stack gap={0}>
-            <Text fw={600} fz={22}>
-              ЭлементAI
-            </Text>
+            <Group gap={4} wrap="nowrap">
+              <Text fw={600} fz={22}>
+                ЭлементAI
+              </Text>
+              <Tooltip
+                multiline
+                events={{ hover: true, focus: true, touch: true }}
+                w={275}
+                label={
+                  isEditor
+                    ? "ИИ может добавить, убрать или переписать вопросы, сократить тест и составить задания по выбранным материалам. Проверьте черновик перед применением."
+                    : "ИИ может объяснить тему по выбранным материалам, подготовить выжимку и предложить вопросы для нового теста."
+                }
+              >
+                <ActionIcon
+                  variant="subtle"
+                  c="dimmed"
+                  size="xs"
+                  aria-label="Что умеет ЭлементAI"
+                >
+                  <IconInfoCircle size={15} />
+                </ActionIcon>
+              </Tooltip>
+            </Group>
             <Text size="xs" c={exhausted ? "red" : "dimmed"}>
               {usage.data ? (
                 <>
-                  Токены за 30 дней · {usage.data.used.toLocaleString("ru-RU")}{" "}
-                  /{" "}
-                  {usage.data.limit === null ? (
+                  {usage.data.personal ? "Свой ключ OpenRouter" : `Бюджет месяца · ${usage.data.used.toFixed(2)}` } /{" "}
+                  {usage.data.personal ? null : usage.data.limit === null ? (
                     <IconInfinity
                       size={16}
                       aria-label="Без ограничений"
@@ -174,7 +283,7 @@ export function CourseAssistant({
                       style={{ verticalAlign: "middle" }}
                     />
                   ) : (
-                    usage.data.limit.toLocaleString("ru-RU")
+                    "$" + usage.data.limit
                   )}
                 </>
               ) : usage.error ? (
@@ -189,21 +298,79 @@ export function CourseAssistant({
       closeButtonProps={{ "aria-label": "Закрыть ИИ-агента" }}
     >
       <Stack gap={16} h="100%">
-        <ScrollArea flex={1} mih={0} type="auto">
+        <Button variant="subtle" size="compact-sm" w="fit-content" onClick={() => setKeySettings(!keySettings)}>Свой ключ OpenRouter · вне бюджета подписки</Button>
+        {keySettings && <Paper p="sm" withBorder><OpenRouterSettings /></Paper>}
+        <ScrollArea
+          flex={1}
+          mih={0}
+          type="auto"
+          offsetScrollbars="y"
+          scrollbarSize={8}
+          viewportRef={viewport}
+        >
           <Stack gap={12} aria-live="polite">
             {messages.map((message, index) => (
               <Stack gap={8} key={index}>
-                <Paper p={12} bg="var(--element-secondary)" ml={24}>
+                <Paper
+                  className={styles.chatMessage}
+                  p="sm"
+                  bg="var(--element-secondary)"
+                >
+                  {message.attachments.length > 0 && (
+                    <Text size="xs" c="dimmed" mb={4}>
+                      {message.attachments.join(", ")}
+                    </Text>
+                  )}
                   <Text size="sm" style={{ whiteSpace: "pre-wrap" }}>
-                    {message.question}
+                    {message.request.question}
                   </Text>
                 </Paper>
-                <Text
-                  size="sm"
-                  style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
-                >
-                  {message.answer}
-                </Text>
+                {message.answer !== undefined ? (
+                  <Box className={styles.chatMarkdown}>
+                    <Markdown
+                      remarkPlugins={[remarkGfm]}
+                      skipHtml
+                      disallowedElements={["img"]}
+                    >
+                      {message.answer}
+                    </Markdown>
+                  </Box>
+                ) : message.error ? (
+                  <Alert color="red" role="alert">
+                    <Stack gap="xs">
+                      {message.error}
+                      <Button
+                        size="compact-sm"
+                        variant="light"
+                        w="fit-content"
+                        disabled={ask.isPending || exhausted}
+                        onClick={() => {
+                          setMessages((previous) =>
+                            previous.map((entry, position) =>
+                              position === index
+                                ? { ...entry, error: undefined }
+                                : entry,
+                            ),
+                          );
+                          ask.mutate({
+                            index,
+                            request: message.request,
+                            base: message.base,
+                          });
+                        }}
+                      >
+                        Повторить
+                      </Button>
+                    </Stack>
+                  </Alert>
+                ) : (
+                  <Group gap={8} role="status">
+                    <Loader size="xs" type="dots" />
+                    <Text size="sm" c="dimmed">
+                      Готовим ответ…
+                    </Text>
+                  </Group>
+                )}
               </Stack>
             ))}
             {proposal && (
@@ -229,7 +396,7 @@ export function CourseAssistant({
                   </Button>
                   <Button
                     variant="light"
-                    onClick={() => setProposal(undefined)}
+                    onClick={() => setSuggestion(undefined)}
                   >
                     Сбросить черновик
                   </Button>
@@ -239,29 +406,20 @@ export function CourseAssistant({
                 </Stack>
               </Paper>
             )}
-            {ask.isPending && (
-              <Text size="sm" c="dimmed">
-                Готовим ответ…
-              </Text>
-            )}
           </Stack>
         </ScrollArea>
-        {ask.error && (
-          <Alert color="red" role="alert">
-            {ask.error.message}
-          </Alert>
-        )}
         <Stack
           gap={8}
           component="form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!exhausted && question.trim() && !ask.isPending)
-              ask.mutate(question.trim());
+            submit();
           }}
         >
           <Group gap={8} wrap="nowrap" align="end">
             <Popover
+              opened={sourcesOpen}
+              onChange={setSourcesOpen}
               position="top-start"
               shadow="md"
               width="min(380px, 85vw)"
@@ -374,10 +532,23 @@ export function CourseAssistant({
             <Textarea
               flex={1}
               aria-label="Сообщение ИИ-агенту"
-              placeholder="Спросите о материалах курса…"
+              placeholder={
+                isEditor
+                  ? "Спросите о тесте или попросите его изменить…"
+                  : "Спросите о материалах курса…"
+              }
               value={question}
               maxLength={2000}
-              readOnly={ask.isPending}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing
+                ) {
+                  event.preventDefault();
+                  submit();
+                }
+              }}
               onChange={(event) => setQuestion(event.currentTarget.value)}
               autosize
               maxRows={5}
@@ -394,7 +565,8 @@ export function CourseAssistant({
             />
           </Group>
           <Text size="xs" ta="center" c="dimmed">
-            ИИ может допускать ошибки. Проверяйте важную информацию.
+            Текст и выбранные материалы могут передаваться поставщику ИИ. Не
+            добавляйте персональные данные. Проверяйте ответы.
           </Text>
         </Stack>
       </Stack>

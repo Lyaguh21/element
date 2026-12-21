@@ -1,3 +1,4 @@
+import { PageBreadcrumbs } from "@/shared/ui/page-breadcrumbs";
 import { useActionNotification } from "@/shared/lib/use-action-notification";
 import { CourseAssistant } from "./course-assistant";
 import { DatePickerInput } from "@mantine/dates";
@@ -12,8 +13,6 @@ import {
 import { api } from "@/shared/api/http";
 import {
   Image,
-  Anchor,
-  Breadcrumbs,
   FileInput,
   FileButton,
   ActionIcon,
@@ -37,7 +36,7 @@ import {
 } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 import { ApiError } from "@/shared/api/http";
 import { AssetIcon } from "@/shared/ui/asset-icon";
 import { courseQuery, promptsQuery } from "@/entities/course";
@@ -427,38 +426,26 @@ export function TestEditorPage() {
   const { courseId = "", testId = "" } = useParams();
   const draft = useQuery(testQuery(courseId, testId));
   const course = useQuery(courseQuery(courseId));
+  const coursePath = "/materials/courses/" + courseId;
   return (
     <Stack gap={16}>
-      <Breadcrumbs separator="/" styles={{ root: { flexWrap: "wrap" } }}>
-        <Anchor component={Link} to="/materials" c="inherit" size="sm">
-          Все курсы
-        </Anchor>
-        <Anchor
-          component={Link}
-          to={"/materials/courses/" + courseId}
-          c="inherit"
-          size="sm"
-        >
-          {course.data?.title ?? "Курс"}
-        </Anchor>
-        {draft.data && (
-          <Anchor
-            component={Link}
-            to={
-              "/materials/courses/" +
-              courseId +
-              (draft.data.isHomework ? "" : "?tab=tests")
-            }
-            c="inherit"
-            size="sm"
-          >
-            {draft.data.isHomework ? "Содержание" : "Пробники"}
-          </Anchor>
-        )}
-        <Text size="sm" c="dimmed" aria-current="page">
-          {draft.data?.title}
-        </Text>
-      </Breadcrumbs>
+      <PageBreadcrumbs
+        parents={[
+          { label: "Все курсы", to: "/materials" },
+          { label: course.data?.title ?? "Курс", to: coursePath },
+          ...(draft.data
+            ? [
+                {
+                  label: draft.data.isHomework ? "Содержание" : "Пробники",
+                  to:
+                    coursePath +
+                    (draft.data.isHomework ? "?tab=contents" : "?tab=tests"),
+                },
+              ]
+            : []),
+        ]}
+        current={draft.data?.title ?? "Тест"}
+      />
       <CourseLoadState
         pending={draft.isPending}
         error={draft.error}
@@ -587,18 +574,19 @@ function Editor({ initial }: { initial: CourseTest }) {
           </Button>
           {plan.data?.aiAgentAvailable && (
             <>
-              <Button
-                bg="var(--element-accent)"
-                c="black"
+              <ActionIcon
+                size={44}
+                radius="md"
+                aria-label="Открыть ЭлементAI"
+                title="ЭлементAI"
                 disabled={!course.data || uploading !== undefined}
                 onClick={() => setAssistant(true)}
-                leftSection={<IconSparkles size={18} />}
               >
-                ЭлементAI
-              </Button>
-              {assistant && course.data && (
+                <IconSparkles size={23} color="white" fill="white" />
+              </ActionIcon>
+              {course.data && (
                 <CourseAssistant
-                  opened
+                  opened={assistant}
                   course={course.data}
                   current={draft.questions}
                   apply={(questions) => {

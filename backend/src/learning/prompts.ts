@@ -1,7 +1,11 @@
-function testPrompt(useTextMatches: boolean) {
+function testPrompt(useTextMatches: boolean, includeEnvelope = true) {
   return [
-    "Составь черновик теста на русском языке строго по приложенным материалам. Условия и ключи должны быть проверяемыми по источникам.",
-    "Верни только валидный JSON без ограждений Markdown, с одним корневым полем questions.",
+    ...(includeEnvelope
+      ? [
+          "Составь черновик теста на русском языке строго по приложенным материалам. Условия и ключи должны быть проверяемыми по источникам.",
+          "Верни только валидный JSON без ограждений Markdown, с одним корневым полем questions.",
+        ]
+      : []),
     "Определи формат каждого задания отдельно. У всех обязательны type и text. В text оставь условие без правильных ответов. Каждый самостоятельный подпункт — отдельный вопрос, кроме строк одной таблицы, пропусков и набора утверждений.",
     "single_choice и multiple_choice — выбор из options (2–24 различных строки). correct — массив уникальных целых индексов с НУЛЯ. Для single_choice ровно один индекс, для multiple_choice от двух.",
     "matching — таблица соответствий. В left запиши левый столбец, в options правый. Сохрани исходный порядок обоих столбцов. " +
@@ -21,6 +25,7 @@ function testPrompt(useTextMatches: boolean) {
 
 export const testDraftPrompt = testPrompt(false);
 export const generationPrompt = testPrompt(true);
+export const editorQuestionPrompt = testPrompt(true, false);
 
 export const courseArchivePrompt = [
   "Подготовь структуру учебного курса по предоставленному списку файлов или архиву. Сохрани исходные материалы и исключи персональные данные.",

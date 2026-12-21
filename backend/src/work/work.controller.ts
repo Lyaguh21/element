@@ -152,9 +152,11 @@ export class WorkController {
     @Body() body: unknown,
   ) {
     const cabinetId = await this.tutor(request);
-    const { positions } = object(body);
+    const { positions, correction } = object(body);
     if (
+      (correction !== undefined && typeof correction !== "boolean") ||
       !Array.isArray(positions) ||
+      (correction === true && !positions.length) ||
       positions.length > 100 ||
       positions.some(
         (value) => !Number.isInteger(value) || value < 0 || value >= 100,
@@ -166,6 +168,7 @@ export class WorkController {
       cabinetId,
       id,
       [...new Set<number>(positions)].sort((left, right) => left - right),
+      correction === true,
     );
   }
 

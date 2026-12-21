@@ -49,7 +49,8 @@ export function NotificationsPage() {
     markOne,
     markAll,
   } = useNotificationFeed();
-  const hasTelegram = role === "TUTOR" || role === "STUDENT";
+  const hasTelegram =
+    role === "TUTOR" || role === "STUDENT" || role === "PARENT";
   const groups = new Map<string, typeof notices>();
   const today = dayKey(wallTime(new Date(now), offset));
   const yesterday = dayKey(wallTime(new Date(now - 86_400_000), offset));
@@ -67,9 +68,11 @@ export function NotificationsPage() {
           Уведомления
         </Title>
         <Text size="sm" c="dimmed">
-          {hasTelegram
-            ? "Последние события в кабинете и доставка в Telegram."
-            : "Последние события в кабинете."}
+          {role === "PARENT"
+            ? "Уведомления об оплате занятий."
+            : hasTelegram
+              ? "Последние события в кабинете и доставка в Telegram."
+              : "Последние события в кабинете."}
         </Text>
       </Stack>
       <Box className={styles.columns} data-telegram={hasTelegram || undefined}>

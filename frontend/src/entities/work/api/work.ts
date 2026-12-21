@@ -37,6 +37,7 @@ export type Question = {
   scoring?: "exact" | "ege_1err" | "per_item";
 };
 export type WorkSummary = {
+  topic?: string;
   homeworkId?: string | null;
   id: string;
   title: string;
@@ -155,8 +156,15 @@ export const gradeSuggestion = (id: string, position: number) =>
     position: number;
     version: number;
   }>(`work/deliveries/${id}/grade-suggestion`, "POST", { position });
-export const issueRetake = (id: string, positions: number[]) =>
-  api<{ id: string }>(`work/deliveries/${id}/retake`, "POST", { positions });
+export const issueRetake = (
+  id: string,
+  positions: number[],
+  correction = false,
+) =>
+  api<{ id: string }>(`work/deliveries/${id}/retake`, "POST", {
+    positions,
+    correction,
+  });
 export const startCorrection = (id: string) =>
   api<{ id: string }>(`work/student/${id}/correction`, "POST");
 export const startWork = (id: string) =>

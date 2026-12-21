@@ -1,3 +1,5 @@
+import { AccuracyChart } from "@/entities/work/ui/accuracy-chart";
+import { workTitle } from "@/entities/work/model/student-course";
 import {
   Alert,
   Badge,
@@ -84,10 +86,18 @@ export function AnalyticsPage() {
     ({ reviewedAt, purpose }) =>
       reviewedAt && inRange(reviewedAt) && purpose !== "CORRECTION",
   );
-  const attention = allIssued.filter(
-    ({ submittedAt, reviewedAt }) => submittedAt && !reviewedAt,
+  const attention = workRows.filter(
+    ({ submittedAt, reviewedAt }) =>
+      submittedAt && inRange(submittedAt) && !reviewedAt,
   );
-  const submitted = assigned.filter(({ submittedAt }) => !!submittedAt);
+  const submitted = assigned.filter(
+    ({ submittedAt }) => submittedAt && Date.parse(submittedAt) < end,
+  );
+  const mockRoots = new Set(
+    workRows
+      .filter(({ homeworkId, purpose }) => !homeworkId && purpose === "INITIAL")
+      .map(({ rootId }) => rootId),
+  );
   const ledger = (finance.data?.rows ?? []).filter(
     (row) => !group || (row.kind === "group" && row.recipientId === group),
   );
@@ -110,7 +120,7 @@ export function AnalyticsPage() {
       const score = result(items);
       return score === null
         ? []
-        : [{ id: items[0].assignmentId, title: items[0].title, score }];
+        : [{ id: items[0].assignmentId, title: workTitle(items[0]), score }];
     })
     .sort((a, b) => a.score - b.score)
     .slice(0, 4);
@@ -206,28 +216,7 @@ export function AnalyticsPage() {
       </SimpleGrid>
       <Box className={styles.panels}>
         <Paper p={20} className={styles.card}>
-          <Stack gap={10}>
-            <Title order={2}>Динамика правильности</Title>
-            <Text size="sm" c="dimmed">
-              Доля набранных баллов по неделям.
-            </Text>
-            {trend.map(({ date, score }) => (
-              <Group key={date} wrap="nowrap" gap={12}>
-                <Text size="xs" w={48}>
-                  {date}
-                </Text>
-                <Progress
-                  flex={1}
-                  color="ink.9"
-                  value={score ?? 0}
-                  aria-label={date + " · " + toLabel(score)}
-                />
-                <Text size="xs" w={36} ta="right">
-                  {toLabel(score)}
-                </Text>
-              </Group>
-            ))}
-          </Stack>
+          <AccuracyChart data={trend} />
         </Paper>
         <Paper p={20} className={styles.card}>
           <Stack gap={10}>
@@ -280,9 +269,8 @@ export function AnalyticsPage() {
                           ({ purpose }) => purpose === "RETAKE",
                         ),
                       ].filter(
-                        ({ sourceGroupIds, durationMinutes }) =>
-                          sourceGroupIds.includes(id) &&
-                          durationMinutes !== null,
+                        ({ sourceGroupIds, rootId }) =>
+                          sourceGroupIds.includes(id) && mockRoots.has(rootId),
                       ),
                     );
                     const [latest, previous] = tests;

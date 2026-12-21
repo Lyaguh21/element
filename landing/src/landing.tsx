@@ -16,10 +16,7 @@ export function Landing() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [notice, setNotice] = useState({ title: "", text: "" });
 
-  function showNotice(
-    title: string,
-    text = "Документ появится после запуска сервиса.",
-  ) {
+  function showNotice(title: string, text: string) {
     setNotice({ title, text });
     dialog.current?.showModal();
   }
@@ -27,7 +24,7 @@ export function Landing() {
   return (
     <MotionConfig reducedMotion="user">
       <Header />
-      <main>
+      <main id="main-content">
         <Hero />
         <Features />
         <Comparison />
@@ -37,7 +34,7 @@ export function Landing() {
           onSelect={(plan) =>
             showNotice(
               `Тариф ${plan}`,
-              "Оформление подписки станет доступно после подключения оплаты.",
+              "Оформление подписки пока недоступно. Стоимость указана за месяц, без автопродления.",
             )
           }
         />

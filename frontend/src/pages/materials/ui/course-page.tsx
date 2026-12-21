@@ -1,3 +1,4 @@
+import { PageBreadcrumbs } from "@/shared/ui/page-breadcrumbs";
 import { isHomeworkDocument, isAnswer } from "../model/homework-file";
 import { IconSparkles, IconTrash } from "@tabler/icons-react";
 import { Switch, Select, FileInput } from "@mantine/core";
@@ -65,18 +66,10 @@ export function CoursePage() {
   const query = useQuery(courseQuery(courseId ?? ""));
   return (
     <Stack gap={20} className={styles.coursePage}>
-      <Button
-        component={Link}
-        to="/materials"
-        variant="subtle"
-        size="compact-sm"
-        h={30}
-        px={0}
-        w="fit-content"
-        leftSection={<AssetIcon name="chevron-left" />}
-      >
-        Все курсы
-      </Button>
+      <PageBreadcrumbs
+        parents={[{ label: "Все курсы", to: "/materials" }]}
+        current={query.data?.title ?? "Курс"}
+      />
       <CourseLoadState
         pending={query.isPending}
         error={query.error}
@@ -414,7 +407,11 @@ function CourseEditor({ course }: { course: Course }) {
           { value: "tests", label: "Пробники" },
           { value: "participants", label: "Участники" },
         ]}
-        classNames={{ root: styles.segments, indicator: styles.selected }}
+        classNames={{
+          root: styles.courseTabs,
+          indicator: styles.selected,
+          label: styles.courseTabLabel,
+        }}
       />
       <ArchiveStatus course={course} />
       {tab === "tests" ? (

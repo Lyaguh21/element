@@ -165,8 +165,9 @@ export function DashboardPage() {
     .map((item) => ({
       id: item.id,
       title: workTitle(item),
-      description: item.student,
-      value: formatWorkDate(item.submittedAt!, offset),
+      description:
+        item.student + " · " + formatWorkDate(item.submittedAt!, offset),
+      value: "Перейти",
       to: "/assignments?" + new URLSearchParams({ item: item.id }),
     }));
   const nextLesson = next

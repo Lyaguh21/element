@@ -1,5 +1,5 @@
+import { PageBreadcrumbs } from "@/shared/ui/page-breadcrumbs";
 import {
-  IconArrowLeft,
   IconEdit,
   IconEye,
   IconRosetteNumber1,
@@ -297,11 +297,20 @@ export function StudentsPage() {
     const current = state.groups.find(({ id }) => id === groupId);
     if (!current)
       return (
-        <Alert role="status">
-          {state.query.isPending
-            ? "Загружаем группу…"
-            : (state.query.error?.message ?? "Группа не найдена")}
-        </Alert>
+        <Stack gap={16}>
+          <PageBreadcrumbs
+            parents={[
+              { label: "Ученики", to: "/students" },
+              { label: "Группы", to: "/students?tab=groups" },
+            ]}
+            current="Группа"
+          />
+          <Alert role="status">
+            {state.query.isPending
+              ? "Загружаем группу…"
+              : (state.query.error?.message ?? "Группа не найдена")}
+          </Alert>
+        </Stack>
       );
     const members = groupMembers(current);
     const scores = members.flatMap(({ correctness }) =>
@@ -359,19 +368,17 @@ export function StudentsPage() {
     });
     return (
       <Stack gap={16} className={styles.page}>
+        <PageBreadcrumbs
+          parents={[
+            { label: "Ученики", to: "/students" },
+            { label: "Группы", to: "/students?tab=groups" },
+          ]}
+          current={current.name}
+        />
         <Paper className={styles.profileCard}>
           <Stack gap={12}>
             <Group justify="space-between">
               <Group gap={10} wrap="nowrap">
-                <ActionIcon
-                  component={Link}
-                  to="/students?tab=groups"
-                  size={44}
-                  variant="light"
-                  aria-label="К списку групп"
-                >
-                  <IconArrowLeft size={18} />
-                </ActionIcon>
                 <IconUsers size={22} aria-hidden />
                 <Stack gap={2}>
                   <Title order={1} fz={24}>
@@ -616,14 +623,17 @@ export function StudentsPage() {
             }
           />
         ) : (
-          <Alert color={state.query.isError ? "red" : "gray"}>
-            {state.query.isPending
-              ? "Загружаем профиль…"
-              : state.query.error?.message || "Ученик не найден"}
-            <Button component={Link} to="/students" variant="light" ml={12}>
-              К списку учеников
-            </Button>
-          </Alert>
+          <Stack gap={14}>
+            <PageBreadcrumbs
+              parents={[{ label: "Ученики", to: "/students" }]}
+              current="Профиль ученика"
+            />
+            <Alert color={state.query.isError ? "red" : "gray"}>
+              {state.query.isPending
+                ? "Загружаем профиль…"
+                : state.query.error?.message || "Ученик не найден"}
+            </Alert>
+          </Stack>
         )
       ) : (
         <>

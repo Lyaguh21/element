@@ -1,3 +1,5 @@
+import { PageBreadcrumbs } from "@/shared/ui/page-breadcrumbs";
+import { WorkScore } from "@/entities/work/ui/work-score";
 import { workTitle } from "@/entities/work/model/student-course";
 import { shuffleOptions } from "@/entities/work/model/shuffle-options";
 import { Image as Figure } from "@mantine/core";
@@ -23,7 +25,7 @@ import {
 } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import {
   familyWorks,
   structured,
@@ -31,7 +33,6 @@ import {
   formatWorkDate,
   questionKinds,
   saveWork,
-  startCorrection,
   startWork,
   studentDetail,
 } from "@/entities/work";
@@ -45,18 +46,14 @@ import styles from "./family.module.css";
 export function StudentWork() {
   const { id = "" } = useParams();
   const query = useQuery(studentDetail(id));
+  const family = useQuery(familyWorks).data;
+  const work = family?.works.find((item) => item.id === id) ?? query.data;
   return (
     <Stack gap={20}>
-      <Button
-        component={Link}
-        to="/student/works"
-        variant="subtle"
-        w="fit-content"
-        px={0}
-        leftSection={<AssetIcon name="chevron-left" />}
-      >
-        Мои работы
-      </Button>
+      <PageBreadcrumbs
+        parents={[{ label: "Мои работы", to: "/student/works" }]}
+        current={work ? workTitle(work, family) : "Работа"}
+      />
       {query.isPending && <Text role="status">Загружаем работу…</Text>}
       {query.error && (
         <Alert color="red" role="alert">
@@ -125,7 +122,6 @@ function OrderedAnswer({
 function Attempt({ initial }: { initial: WorkDetails }) {
   const family = useQuery(familyWorks).data;
   const client = useQueryClient();
-  const navigate = useNavigate();
   const { data: account } = useQuery(sessionQuery);
   const [work, setWork] = useState(initial);
   const [answers, setAnswers] = useState(initial.answers);
@@ -167,13 +163,6 @@ function Attempt({ initial }: { initial: WorkDetails }) {
   const start = useMutation({
     mutationFn: () => startWork(work.id),
     onSuccess: complete,
-  });
-  const correction = useMutation({
-    mutationFn: () => startCorrection(work.id),
-    onSuccess: (result) => {
-      void client.invalidateQueries(familyWorks);
-      void navigate("/student/work/" + result.id);
-    },
   });
   const record = useMutation({
     mutationFn: ({
@@ -244,12 +233,13 @@ function Attempt({ initial }: { initial: WorkDetails }) {
   }
 
   const item = work.questions[selected];
-  const hasMistakes =
-    work.purpose !== "CORRECTION" &&
-    work.questions.some((question, index) => {
-      const points = work.points?.[index];
-      return points != null && points < (question.maxScore ?? 1);
-    });
+  const assignedCorrection = family?.works.find(
+    (item) =>
+      item.rootId === work.rootId &&
+      item.purpose === "CORRECTION" &&
+      !item.submittedAt &&
+      !item.expired,
+  );
   const selectedOptions = Array.isArray(answers[selected])
     ? (answers[selected] as number[])
     : [];
@@ -260,10 +250,14 @@ function Attempt({ initial }: { initial: WorkDetails }) {
     );
   }
 
+  const title = workTitle(
+    family?.works.find((item) => item.id === work.id) ?? work,
+    family,
+  );
   return (
     <>
       <Stack gap={4}>
-        <Title order={1}>{workTitle(work, family)}</Title>
+        <Title order={1}>{title}</Title>
         <Text c="dimmed" size="sm">
           {work.courseTitle}
         </Text>
@@ -275,16 +269,14 @@ function Attempt({ initial }: { initial: WorkDetails }) {
         title={work.reviewedAt ? "Результат теста" : "Ответы отправлены"}
       >
         <Stack>
-          <Title order={3}>{workTitle(work, family)}</Title>
+          <Title order={3}>{title}</Title>
           {work.reviewedAt && work.score !== null ? (
             <>
               <Text c="dimmed">
                 Проверено{" "}
                 {formatWorkDate(work.reviewedAt, account?.utcOffsetMinutes)}
               </Text>
-              <Text fw={600} size="xl">
-                {work.score} из {work.maximum} баллов
-              </Text>
+              <WorkScore score={work.score} maximum={work.maximum} prominent />
             </>
           ) : (
             <Text>Статус работы доступен в списке сданных.</Text>
@@ -311,12 +303,17 @@ function Attempt({ initial }: { initial: WorkDetails }) {
                   formatWorkDate(work.reviewedAt, account?.utcOffsetMinutes)
                 : "Статус работы доступен в списке сданных."}
             </Text>
-            <Text fw={500}>
-              {work.score === null
-                ? "Ожидает проверки"
-                : `${work.score} из ${work.maximum}`}
-            </Text>
-            {work.feedback && <FormulaText value={work.feedback} />}
+            {work.reviewedAt && (
+              <WorkScore score={work.score} maximum={work.maximum} prominent />
+            )}
+            {work.feedback && (
+              <Paper p="md" className={styles.secondary}>
+                <Stack gap={4}>
+                  <Text fw={600}>Комментарий репетитора</Text>
+                  <FormulaText value={work.feedback} />
+                </Stack>
+              </Paper>
+            )}
             {work.questions.map((question, index) => {
               const answer = work.answers[index];
               const readable = (values: string[] | number[]) =>
@@ -419,17 +416,12 @@ function Attempt({ initial }: { initial: WorkDetails }) {
                 </Paper>
               );
             })}
-            {correction.error && (
-              <Alert color="red" role="alert">
-                {correction.error.message}
-              </Alert>
-            )}
-            {hasMistakes && (
+            {work.purpose !== "CORRECTION" && assignedCorrection && (
               <Button
                 w="fit-content"
                 variant="light"
-                loading={correction.isPending}
-                onClick={() => correction.mutate()}
+                component={Link}
+                to={"/student/work/" + assignedCorrection.id}
               >
                 Работа над ошибками
               </Button>

@@ -42,3 +42,11 @@ html {
   ) {
   background: var(--mantine-color-white);
 }
+
+.version-badge {
+  position: fixed;
+  inset-inline-end: max(8px, env(safe-area-inset-right));
+  inset-block-end: max(8px, env(safe-area-inset-bottom));
+  z-index: 10;
+  pointer-events: none;
+}

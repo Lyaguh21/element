@@ -99,6 +99,21 @@
 .mobileNav {
   display: none;
 }
+
+.mobileDrawer {
+  background: var(--element-surface);
+}
+
+.mobileDrawerBody {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  padding-bottom: max(var(--mantine-spacing-md), env(safe-area-inset-bottom));
+}
+
+.mobileDrawerBody > .sidebarContent {
+  flex: 1;
+}
 .toolbar[data-family] {
   grid-template-columns: 52px minmax(0, 1fr) 52px;
 }
@@ -176,4 +191,18 @@
   .toolbar[data-family] + main > :first-child > :first-child {
     padding-right: 60px;
   }
+}
+
+.skipLink {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 1000;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--element-surface);
+  color: var(--element-ink);
+}
+.skipLink:not(:focus) {
+  clip-path: inset(50%);
 }

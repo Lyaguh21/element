@@ -1,3 +1,4 @@
+import { PageBreadcrumbs } from "@/shared/ui/page-breadcrumbs";
 import { useActionNotification } from "@/shared/lib/use-action-notification";
 import {
   Alert,
@@ -21,7 +22,6 @@ import { FileInput } from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router";
 import { promptsQuery } from "@/entities/course";
 import { api, ApiError } from "@/shared/api/http";
 import { FormulaText } from "@/shared/ui/formula-text";
@@ -319,17 +319,10 @@ export function TaskBankPage() {
   });
   return (
     <Stack gap={20}>
-      <Button
-        component={Link}
-        to="/materials"
-        variant="subtle"
-        h={32}
-        px={0}
-        w="fit-content"
-        leftSection={<AssetIcon name="chevron-left" />}
-      >
-        Материалы
-      </Button>
+      <PageBreadcrumbs
+        parents={[{ label: "Материалы", to: "/materials" }]}
+        current="Банк заданий"
+      />
       <Group justify="space-between">
         <Title order={1}>Банк заданий</Title>
         <Button onClick={() => setOpen(true)}>Импортировать задания</Button>

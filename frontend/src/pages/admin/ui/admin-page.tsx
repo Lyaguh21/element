@@ -1,3 +1,5 @@
+import { LegalLinks } from "@/shared/ui/legal-links";
+import { TelegramSettings } from "@/features/telegram";
 import { useActionNotification } from "@/shared/lib/use-action-notification";
 import {
   Alert,
@@ -14,8 +16,7 @@ import {
   Title,
 } from "@mantine/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { homeFor, sessionQuery, useSignOut } from "@/entities/session";
 import { api } from "@/shared/api/http";
 import { AssetIcon } from "@/shared/ui/asset-icon";
@@ -25,12 +26,19 @@ import styles from "./admin.module.css";
 
 export function AdminPage({ support = false }: { support?: boolean }) {
   const notify = useActionNotification();
-  const [section, setSection] = useState("tutors");
+  const [params, setParams] = useSearchParams();
+  const privacy = support && params.get("topic") === "privacy";
+  const section =
+    params.get("tab") === "bugs"
+      ? "bugs"
+      : params.get("tab") === "telegram"
+        ? "telegram"
+        : "tutors";
   const { data: account } = useQuery(sessionQuery);
   const signOut = useSignOut();
   const report = useMutation({
     mutationFn: (body: { title: string; description: string }) =>
-      api("bug-reports", "POST", body),
+      api(privacy ? "privacy-requests" : "bug-reports", "POST", body),
   });
 
   return (
@@ -40,7 +48,11 @@ export function AdminPage({ support = false }: { support?: boolean }) {
           <Group component="header" gap={10}>
             <Image src="/assets/logo.svg" w={40} h={40} alt="" />
             <Title order={1}>
-              {support ? "Поддержка" : "Администрирование"}
+              {support
+                ? privacy
+                  ? "Персональные данные"
+                  : "Поддержка"
+                : "Администрирование"}
             </Title>
           </Group>
           <Group gap={8}>
@@ -74,11 +86,12 @@ export function AdminPage({ support = false }: { support?: boolean }) {
                 <Image src="/assets/nav-checkbox.svg" alt="" w={28} h={28} />
                 <Stack gap={10}>
                   <Title order={2} size="h1">
-                    Что пошло не так?
+                    {privacy ? "Запрос о данных" : "Что пошло не так?"}
                   </Title>
                   <Text size="sm" maw={340}>
-                    Укажите раздел кабинета и шаги, на которых появилась ошибка.
-                    Это поможет нам её повторить.
+                    {privacy
+                      ? "Запросите доступ к данным, исправление, удаление, ограничение обработки или отзыв согласия."
+                      : "Укажите раздел кабинета и шаги, на которых появилась ошибка."}
                   </Text>
                 </Stack>
               </Stack>
@@ -101,7 +114,7 @@ export function AdminPage({ support = false }: { support?: boolean }) {
                         {
                           onSuccess: () => {
                             form.reset();
-                            notify("Баг-репорт отправлен");
+                            notify("Обращение отправлено");
                           },
                         },
                       );
@@ -109,12 +122,18 @@ export function AdminPage({ support = false }: { support?: boolean }) {
                   />
                 )}
               >
-                <Title order={2}>Сообщить об ошибке</Title>
+                <Title order={2}>
+                  {privacy ? "Отправить запрос" : "Сообщить об ошибке"}
+                </Title>
                 <TextInput
                   size="md"
                   name="title"
-                  label="Что произошло?"
-                  placeholder="Например, не сохраняется занятие"
+                  label={privacy ? "Что нужно сделать?" : "Что произошло?"}
+                  placeholder={
+                    privacy
+                      ? "Например, запросить копию данных"
+                      : "Например, не сохраняется занятие"
+                  }
                   required
                   minLength={3}
                   maxLength={140}
@@ -122,14 +141,25 @@ export function AdminPage({ support = false }: { support?: boolean }) {
                 <Textarea
                   size="md"
                   name="description"
-                  label="Шаги и ожидаемый результат"
-                  placeholder="Что вы нажали, какой результат ожидали и что появилось на экране?"
+                  label={
+                    privacy ? "Описание запроса" : "Шаги и ожидаемый результат"
+                  }
+                  placeholder={
+                    privacy
+                      ? "Уточните, каких данных касается запрос"
+                      : "Что вы нажали, какой результат ожидали и что появилось на экране?"
+                  }
                   required
                   minLength={10}
                   maxLength={4000}
                   minRows={5}
                   autosize
                 />
+                <Text size="xs" c="dimmed">
+                  Обращение увидит поддержка. Не указывайте пароли, паспортные
+                  данные и сведения о других людях.
+                </Text>
+                <LegalLinks />
                 {report.isError && (
                   <Alert color="red" role="alert">
                     {report.error.message}
@@ -150,17 +180,26 @@ export function AdminPage({ support = false }: { support?: boolean }) {
             <SegmentedControl
               aria-label="Раздел администрирования"
               value={section}
-              onChange={setSection}
+              onChange={(value) =>
+                setParams(value === "tutors" ? {} : { tab: value })
+              }
               data={[
                 { value: "tutors", label: "Репетиторы" },
                 { value: "bugs", label: "Баг-репорты" },
+                { value: "telegram", label: "Telegram" },
               ]}
               classNames={{
                 root: styles.segments,
                 indicator: styles.indicator,
               }}
             />
-            {section === "tutors" ? <TutorsPanel /> : <BugsPanel />}
+            {section === "tutors" ? (
+              <TutorsPanel />
+            ) : section === "bugs" ? (
+              <BugsPanel />
+            ) : (
+              <TelegramSettings panel />
+            )}
           </>
         )}
       </Stack>

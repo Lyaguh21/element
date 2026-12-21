@@ -1,3 +1,4 @@
+import { workTitle } from "@/entities/work/model/student-course";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -29,7 +30,7 @@ export function useNotificationFeed() {
   const from = Math.floor(now / hour) * hour;
   const calendar = useQuery({
     ...calendarQuery(new Date(from), new Date(from + 2 * hour)),
-    enabled: !!role,
+    enabled: !!role && role !== "PARENT",
     refetchInterval: refresh,
   });
   const works = useQuery({
@@ -39,7 +40,7 @@ export function useNotificationFeed() {
   });
   const family = useQuery({
     ...familyWorks,
-    enabled: role === "STUDENT" || role === "PARENT",
+    enabled: role === "STUDENT",
     refetchInterval: refresh,
   });
   const finance = useQuery({
@@ -56,7 +57,7 @@ export function useNotificationFeed() {
 
   const current = useMemo<Notice[]>(
     () => [
-      ...(calendar.data ?? [])
+      ...(role === "PARENT" ? [] : (calendar.data ?? []))
         .filter(
           ({ date }) =>
             Date.parse(date) >= now && Date.parse(date) <= now + hour,
@@ -88,37 +89,38 @@ export function useNotificationFeed() {
                   title: item.durationMinutes ? "Пробник сдан" : "ДЗ сдано",
                   kind: "work",
                   date: item.submittedAt,
-                  description: item.student + " · " + item.title,
+                  description: item.student + " · " + workTitle(item),
                   to: "/assignments?" + new URLSearchParams({ item: item.id }),
                 },
               ]
             : [],
       ),
-      ...(role === "STUDENT" || role === "PARENT"
-        ? (family.data?.works ?? [])
-        : []
-      ).flatMap((item): Notice[] => {
-        const to = role === "STUDENT" ? "/student/work/" + item.id : "/parent";
-        const assigned: Notice = {
-          id: item.id + "@issued",
-          title: "Новая работа",
-          kind: "work",
-          date: item.createdAt,
-          description: item.title,
-          to,
-        };
-        return item.reviewedAt
-          ? [
-              assigned,
-              {
-                ...assigned,
-                id: item.id + item.reviewedAt,
-                date: item.reviewedAt,
-                title: "Работа проверена",
-              },
-            ]
-          : [assigned];
-      }),
+      ...(role === "STUDENT" ? (family.data?.works ?? []) : []).flatMap(
+        (item): Notice[] => {
+          const to =
+            role === "STUDENT" ? "/student/work/" + item.id : "/parent";
+          const assigned: Notice = {
+            id: item.id + "@issued",
+            title:
+              item.purpose === "CORRECTION" ? "Выдана РНО" : "Новая работа",
+            kind: "work",
+            date: item.createdAt,
+            description: workTitle(item, family.data),
+            to,
+          };
+          return item.reviewedAt
+            ? [
+                assigned,
+                {
+                  ...assigned,
+                  id: item.id + item.reviewedAt,
+                  date: item.reviewedAt,
+                  title: "Работа проверена",
+                },
+              ]
+            : [assigned];
+        },
+      ),
       ...(role === "TUTOR" || role === "PARENT"
         ? (finance.data?.rows ?? [])
         : []
@@ -172,6 +174,7 @@ export function useNotificationFeed() {
   const read = new Set(readIds);
   const keyFor = (id: string) => accountId + "@" + id;
   const notices = [...combined.values()]
+    .filter((notice) => role !== "PARENT" || notice.kind === "payment")
     .sort((a, b) => Date.parse(b.date) - Date.parse(a.date))
     .map((notice) => ({ ...notice, read: read.has(keyFor(notice.id)) }));
   const unread = notices.filter((notice) => !notice.read);
@@ -185,9 +188,9 @@ export function useNotificationFeed() {
       calendar.isError || works.isError || family.isError || finance.isError,
     pending:
       !!role &&
-      (calendar.isPending ||
+      ((role === "PARENT" ? finance.isPending : calendar.isPending) ||
         (role === "TUTOR" && works.isPending) ||
-        ((role === "STUDENT" || role === "PARENT") && family.isPending)),
+        (role === "STUDENT" && family.isPending)),
     markOne: (id: string) => {
       if (accountId) markRead([keyFor(id)]);
     },

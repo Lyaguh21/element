@@ -1,4 +1,7 @@
+import { OpenRouterSettings } from "@/shared/ui/openrouter-settings";
+import { LegalLinks } from "@/shared/ui/legal-links";
 import {
+  ActionIcon,
   Badge,
   Button,
   Divider,
@@ -15,6 +18,7 @@ import {
   Title,
   UnstyledButton,
 } from "@mantine/core";
+import { IconX } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, NavLink as RouterNavLink, useLocation } from "react-router";
@@ -27,7 +31,13 @@ import { TelegramSettings } from "@/features/telegram";
 import { TutorNameSettings } from "./tutor-name-settings";
 import styles from "./cabinet-layout.module.css";
 
-export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+export function Sidebar({
+  onNavigate,
+  onClose,
+}: {
+  onNavigate?: () => void;
+  onClose?: () => void;
+}) {
   const { pathname } = useLocation();
   const { data: account } = useQuery(sessionQuery);
   const signOut = useSignOut();
@@ -70,19 +80,31 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <Stack className={styles.sidebarContent} justify="space-between">
       <Stack gap={24}>
-        <Group
-          renderRoot={(props) => (
-            <Link {...props} to={home} onClick={onNavigate} />
+        <Group justify="space-between" gap={4} wrap="nowrap">
+          <Group
+            renderRoot={(props) => (
+              <Link {...props} to={home} onClick={onNavigate} />
+            )}
+            className={styles.brand}
+            gap={10}
+            pl={4}
+            wrap="nowrap"
+          >
+            <Image src="/assets/logo.svg" alt="" w={40} h={40} />
+            <Text component="span" className={styles.wordmark}>
+              Элемент
+            </Text>
+          </Group>
+          {onClose && (
+            <ActionIcon
+              size={36}
+              variant="subtle"
+              aria-label="Закрыть навигацию"
+              onClick={onClose}
+            >
+              <IconX size={20} aria-hidden />
+            </ActionIcon>
           )}
-          className={styles.brand}
-          gap={10}
-          pl={4}
-          wrap="nowrap"
-        >
-          <Image src="/assets/logo.svg" alt="" w={40} h={40} />
-          <Text component="span" className={styles.wordmark}>
-            Элемент
-          </Text>
         </Group>
         <Stack component="nav" aria-label="Основная навигация" gap={8}>
           {items.map((item) => (
@@ -201,7 +223,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                 <TimeZoneSettings />
               </Stack>
             </Paper>
-            {(role === "TUTOR" || role === "STUDENT") && (
+            {(role === "TUTOR" || role === "STUDENT" || role === "PARENT") && (
               <Paper className={styles.settingsSection}>
                 <Stack gap="sm">
                   <Title order={3} size="h4">
@@ -230,6 +252,8 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                 </Button>
               </Group>
             </Paper>
+            {role === "TUTOR" && <Paper className={styles.settingsSection}><OpenRouterSettings /></Paper>}
+            <LegalLinks inCabinet />
           </Stack>
         </Modal>
       )}

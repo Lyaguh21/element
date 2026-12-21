@@ -1,3 +1,4 @@
+import { PageBreadcrumbs } from "@/shared/ui/page-breadcrumbs";
 import { lessonKindLabel } from "@/entities/calendar";
 import {
   Avatar,
@@ -32,7 +33,6 @@ import {
   workStatus,
   type TeacherWork,
 } from "@/entities/work";
-import { AssetIcon } from "@/shared/ui/asset-icon";
 import { StudentPayments } from "./student-payments";
 import styles from "./students.module.css";
 
@@ -206,18 +206,18 @@ export function StudentProfile({
 
   return (
     <Stack gap={14}>
+      <PageBreadcrumbs
+        parents={[
+          { label: "Ученики", to: "/students" },
+          ...(student.archived
+            ? [{ label: "Архив", to: "/students?tab=archive" }]
+            : []),
+        ]}
+        current={student.name}
+      />
       <Paper className={styles.profileCard}>
         <Group justify="space-between">
           <Group gap={12} wrap="nowrap">
-            <Button
-              component={Link}
-              variant="light"
-              px={12}
-              to={student.archived ? "/students?tab=archive" : "/students"}
-              aria-label="К списку учеников"
-            >
-              <AssetIcon name="chevron-left" />
-            </Button>
             <Avatar
               color="ink.9"
               variant="filled"

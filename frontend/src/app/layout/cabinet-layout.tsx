@@ -1,10 +1,10 @@
 import { useEffect } from "react";
-import { ActionIcon, Box, Drawer } from "@mantine/core";
+import { Anchor, ActionIcon, Box, Drawer } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { Outlet, useLocation } from "react-router";
 import { CabinetSearch } from "@/features/cabinet-search";
 import { Notifications } from "@/features/notifications";
-import { AssetIcon } from "@/shared/ui/asset-icon";
+import { IconMenu2 } from "@tabler/icons-react";
 import { Sidebar } from "./sidebar";
 import styles from "./cabinet-layout.module.css";
 
@@ -30,6 +30,9 @@ export function CabinetLayout({ family = false }: { family?: boolean }) {
 
   return (
     <Box className={styles.layout}>
+      <Anchor href="#main-content" className={styles.skipLink}>
+        К основному содержимому
+      </Anchor>
       <Box component="aside" className={styles.sidebar}>
         <Sidebar />
       </Box>
@@ -49,28 +52,32 @@ export function CabinetLayout({ family = false }: { family?: boolean }) {
             onClick={open}
             aria-label="Открыть навигацию"
           >
-            <AssetIcon name="dashboard" />
+            <IconMenu2 size={22} aria-hidden />
           </ActionIcon>
           {!family && pathname === "/" && <CabinetSearch />}
           <Notifications key={key} />
         </Box>
-        <Box component="main">
+        <Box component="main" id="main-content" tabIndex={-1}>
           <Outlet />
         </Box>
       </Box>
-      <Drawer
+      <Drawer.Root
         opened={opened}
         onClose={close}
-        title="Навигация"
         size={244}
-        closeButtonProps={{ "aria-label": "Закрыть навигацию" }}
-        styles={{
-          content: { background: "var(--element-surface)" },
-          header: { background: "var(--mantine-color-white)" },
+        position="left"
+        classNames={{
+          content: styles.mobileDrawer,
+          body: styles.mobileDrawerBody,
         }}
       >
-        <Sidebar onNavigate={close} />
-      </Drawer>
+        <Drawer.Overlay />
+        <Drawer.Content aria-label="Навигация">
+          <Drawer.Body>
+            <Sidebar onNavigate={close} onClose={close} />
+          </Drawer.Body>
+        </Drawer.Content>
+      </Drawer.Root>
     </Box>
   );
 }

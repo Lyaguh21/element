@@ -93,6 +93,17 @@ export class AdminController {
     );
   }
 
+  @Post("privacy-requests")
+  @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  async privacyRequest(@Req() request: Request, @Body() body: unknown) {
+    const account = await this.auth.authenticate(sessionToken(request));
+    return this.admin.reportBug(
+      account,
+      "Запрос о данных · " + field(body, "title", 3, 120),
+      field(body, "description", 10, 4000),
+    );
+  }
+
   @Post("bug-reports")
   @Throttle({ default: { ttl: 60_000, limit: 5 } })
   async reportBug(@Req() request: Request, @Body() body: unknown) {

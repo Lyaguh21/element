@@ -329,8 +329,6 @@ export class CoursesService {
     const cabinet = await this.db.cabinet.findUniqueOrThrow({
       where: { id: cabinetId },
     });
-    if (cabinet.plan !== "PRO")
-      throw new ForbiddenException("Для анализа нужен Pro");
     const result: Entry[] = [];
     const files = archive ? (await this.readArchive(archive)).files : undefined;
     const size = files ? 6 : 35;

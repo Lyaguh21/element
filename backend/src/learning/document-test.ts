@@ -18,14 +18,6 @@ export async function documentTest(
   ext: string,
   answer?: { path: string; body: Buffer },
 ) {
-  const cabinet = await db.cabinet.findUnique({
-    where: { id: cabinetId },
-    select: { plan: true },
-  });
-  if (cabinet?.plan !== "PRO")
-    throw new ForbiddenException(
-      "Для распознавания ДЗ из Word или PDF нужен тариф Pro",
-    );
   if (answer && (answer.body.length > 20_971_520 || answer.body.equals(body)))
     throw new BadRequestException(
       "Выберите отдельный файл с ответами до 20 МБ",

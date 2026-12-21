@@ -145,6 +145,17 @@ export class FinanceService {
           "/finances",
         );
       }
+      if (
+        changed.count &&
+        operation.action === "payment" &&
+        operation.value > (row.paidKopecks ?? 0)
+      ) {
+        await this.notifyParent(
+          tx,
+          student,
+          "parent-payment@" + row.id + "@" + version,
+        );
+      }
       return changed.count;
     });
     if (!count)
@@ -230,8 +241,41 @@ export class FinanceService {
         left -= applied;
         lessons++;
       }
+      if (lessons) {
+        await this.notifyParent(
+          tx,
+          studentId,
+          "parent-transfer@" +
+            rows[0].id +
+            "@" +
+            rows[0].version +
+            "@" +
+            paidAt.toISOString(),
+        );
+      }
       return { lessons };
     });
+  }
+
+  private async notifyParent(
+    tx: Prisma.TransactionClient,
+    studentId: string,
+    eventKey: string,
+  ) {
+    if (!process.env.TELEGRAM_BOT_TOKEN) return;
+    const profile = await tx.studentProfile.findUnique({
+      where: { id: studentId },
+      select: { parentAccountId: true },
+    });
+    if (profile?.parentAccountId) {
+      await queueTelegram(
+        tx,
+        [profile.parentAccountId],
+        "PAYMENT",
+        eventKey,
+        "/parent/finances",
+      );
+    }
   }
 
   private async scope(account: Account) {

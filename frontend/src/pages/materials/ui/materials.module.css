@@ -145,3 +145,62 @@
     min-height: calc(100dvh - 92px);
   }
 }
+
+.chatMessage {
+  align-self: flex-end;
+  max-width: calc(100% - 24px);
+  border-radius: 16px 16px 4px 16px;
+  overflow-wrap: anywhere;
+}
+.chatMarkdown {
+  min-width: 0;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  overflow-x: auto;
+}
+.chatMarkdown > :first-child {
+  margin-top: 0;
+}
+.chatMarkdown > :last-child {
+  margin-bottom: 0;
+}
+.chatMarkdown :is(p, ul, ol, pre, blockquote, table) {
+  margin-block: 0.6em;
+}
+.chatMarkdown :is(ul, ol) {
+  padding-inline-start: 1.5em;
+}
+.chatMarkdown pre {
+  padding: 10px;
+  background: var(--element-secondary);
+  border-radius: 8px;
+  overflow: auto;
+}
+.chatMarkdown blockquote {
+  padding-inline-start: 12px;
+  margin-inline: 0;
+  border-inline-start: 3px solid var(--element-secondary);
+}
+.chatMarkdown table {
+  border-collapse: collapse;
+}
+.chatMarkdown :is(th, td) {
+  padding: 6px 8px;
+  border: 1px solid var(--element-secondary);
+  text-align: start;
+}
+
+.courseTabs {
+  max-width: 100%;
+  background: var(--element-secondary);
+}
+@media (max-width: 420px) {
+  .courseTabs {
+    width: 100%;
+  }
+  .courseTabLabel {
+    padding-inline: 4px;
+    font-size: var(--mantine-font-size-xs);
+  }
+}

@@ -23,6 +23,11 @@ jobs:
       - name: Build landing into docs
         env:
           NEXT_PUBLIC_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          ELEMENT_OPERATOR_NAME: ${{ vars.ELEMENT_OPERATOR_NAME }}
+          ELEMENT_OPERATOR_INN: ${{ vars.ELEMENT_OPERATOR_INN }}
+          ELEMENT_OPERATOR_REGISTRATION: ${{ vars.ELEMENT_OPERATOR_REGISTRATION }}
+          ELEMENT_OPERATOR_ADDRESS: ${{ vars.ELEMENT_OPERATOR_ADDRESS }}
+          ELEMENT_PRIVACY_EMAIL: ${{ vars.ELEMENT_PRIVACY_EMAIL }}
         run: docker compose run --build --rm landing-build
       - name: Upload static export
         uses: actions/upload-pages-artifact@v4

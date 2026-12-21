@@ -233,14 +233,27 @@ export function InformationCard({
                     {description}
                   </Text>
                 </Stack>
-                <Text
-                  fw={500}
-                  size="sm"
-                  lh="20px"
-                  style={{ whiteSpace: "nowrap" }}
-                >
-                  {value}
-                </Text>
+                {to && !finances ? (
+                  <Button
+                    component={Link}
+                    to={to}
+                    variant="light"
+                    size="compact-sm"
+                    rightSection={<IconArrowUpRight size={14} />}
+                    aria-label={"Перейти к работе «" + title + "»"}
+                  >
+                    {value}
+                  </Button>
+                ) : (
+                  <Text
+                    fw={500}
+                    size="sm"
+                    lh="20px"
+                    style={{ whiteSpace: "nowrap" }}
+                  >
+                    {value}
+                  </Text>
+                )}
               </Group>
             </Fragment>
           ))}

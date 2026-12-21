@@ -1,3 +1,4 @@
+import { PageBreadcrumbs } from "@/shared/ui/page-breadcrumbs";
 import { familyWorks, type FamilyCourse } from "@/entities/work";
 import {
   rememberLesson,
@@ -35,7 +36,6 @@ import {
 } from "@mantine/core";
 import {
   IconArrowRight,
-  IconChevronLeft,
   IconCheck,
   IconDownload,
   IconPlayerPlay,
@@ -63,7 +63,8 @@ export function PublishedCourses() {
   const query = useQuery(publishedQuery);
 
   const family = useQuery(familyWorks).data;
-  if (query.data?.length === 1)
+  const [params] = useSearchParams();
+  if (query.data?.length === 1 && params.get("all") !== "1")
     return <Navigate replace to={"/student/materials/" + query.data[0].id} />;
   return (
     <Stack className={styles.catalogPage} gap={24}>
@@ -148,7 +149,6 @@ export function PublishedCourse() {
 
   const [params, setParams] = useSearchParams();
   const client = useQueryClient();
-  const catalog = useQuery(publishedQuery);
   const summary = useQuery(familyWorks);
   const user = useQuery(sessionQuery).data?.id;
   const family = summary.data;
@@ -165,27 +165,30 @@ export function PublishedCourse() {
   const [file, setFile] = useState("");
   if (!query.data || !course || !family)
     return (
-      <CourseLoadState
-        pending={query.isPending || summary.isPending}
-        error={query.error ?? summary.error ?? new Error("Курс недоступен")}
-        onRetry={() => {
-          void query.refetch();
-          void summary.refetch();
-        }}
-      />
+      <Stack gap={20}>
+        <PageBreadcrumbs
+          parents={[{ label: "Все курсы", to: "/student/materials?all=1" }]}
+          current={query.data?.title ?? "Курс"}
+        />
+        <CourseLoadState
+          pending={query.isPending || summary.isPending}
+          error={query.error ?? summary.error ?? new Error("Курс недоступен")}
+          onRetry={() => {
+            void query.refetch();
+            void summary.refetch();
+          }}
+        />
+      </Stack>
     );
   const path = "/student/materials/" + courseId;
-  const back = (
-    <Button
-      variant="subtle"
-      w="fit-content"
-      px={0}
-      leftSection={<IconChevronLeft size={16} />}
-      component={Link}
-      to={lesson ? path : "/student/materials"}
-    >
-      {lesson ? query.data.title : "Все курсы"}
-    </Button>
+  const breadcrumbs = (
+    <PageBreadcrumbs
+      parents={[
+        { label: "Все курсы", to: "/student/materials?all=1" },
+        ...(lesson ? [{ label: course.title, to: path }] : []),
+      ]}
+      current={lesson?.title ?? course.title}
+    />
   );
   const node = lesson
     ? nodeAt(
@@ -217,7 +220,7 @@ export function PublishedCourse() {
     };
     return (
       <Stack gap={12} className={css.lessonPage}>
-        {back}
+        {breadcrumbs}
         <Group justify="space-between">
           <Stack gap={4}>
             <Text size="sm" c="dimmed">
@@ -379,7 +382,7 @@ export function PublishedCourse() {
   const resume = resumeLesson(course, user);
   return (
     <Stack gap={20}>
-      {catalog.data && catalog.data.length > 1 && back}
+      {breadcrumbs}
       <Stack gap={4}>
         <Title order={1}>{course.title}</Title>
         <Text c="dimmed">

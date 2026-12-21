@@ -1,7 +1,8 @@
+import { sealOpenRouterKey } from "./openrouter-secret.js";
 import { FileFieldsInterceptor } from "@nestjs/platform-express";
 import { UploadedFiles, UseInterceptors } from "@nestjs/common";
 import { documentTest } from "./document-test.js";
-import { metered, usedTokens } from "../learning/ai-limit.js";
+import { metered, monthlyBudget, budgetPeriod } from "../learning/ai-limit.js";
 import type {
   CourseBundle,
   CourseMaterial,
@@ -52,12 +53,22 @@ export class LearningController {
   @Get("ai/usage")
   async usage(@Req() request: Request) {
     const cabinetId = await this.tutor(request);
-    const { aiLimit } = await this.db.cabinet.findUniqueOrThrow({
-      where: { id: cabinetId },
-      select: { aiLimit: true },
+    const { plan, openRouterSecret } = await this.db.cabinet.findUniqueOrThrow({
+      where: { id: cabinetId }, select: { plan: true, openRouterSecret: true },
     });
-    const used = await usedTokens(this.db, cabinetId);
-    return { used, limit: aiLimit };
+    const { _sum } = await this.db.aiUsage.aggregate({where:{cabinetId,createdAt:{gte:budgetPeriod()}},_sum:{costMicros:true}});
+    return { used: (_sum.costMicros ?? 0)/1e6, limit: openRouterSecret ? null : monthlyBudget(plan)/1e6, personal: !!openRouterSecret };
+  }
+
+  @Post("ai/key")
+  @Throttle({ default: { limit: 8, ttl: 60_000 } })
+  async saveKey(@Req() request: Request, @Body() body: unknown) {
+    const cabinetId = await this.tutor(request);
+    const key = field(body, "key", 0, 128);
+    if (key && !/^sk-or-v1-[a-f0-9]{64}$/i.test(key))
+      throw new BadRequestException("Проверьте формат ключа OpenRouter");
+    await this.db.cabinet.update({where:{id:cabinetId},data:{openRouterSecret:key ? sealOpenRouterKey(key, cabinetId) : null}});
+    return { personal: !!key };
   }
 
   @Get("import-prompts")
@@ -187,12 +198,6 @@ export class LearningController {
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   async generateTest(@Req() request: Request, @Body() body: unknown) {
     const cabinetId = await this.tutor(request);
-    const cabinet = await this.db.cabinet.findUnique({
-      where: { id: cabinetId },
-      select: { plan: true },
-    });
-    if (cabinet?.plan !== "PRO")
-      throw new ForbiddenException("ИИ-агент доступен на тарифе Pro");
     const source = field(body, "source", 1, 24_000);
     const instructions = field(body, "instructions", 1, 2000);
     const { draft } = await metered(this.db, cabinetId, "TEST_DRAFT", () =>
@@ -211,12 +216,6 @@ export class LearningController {
     @Body() body: unknown,
   ) {
     const cabinetId = await this.tutor(request);
-    const cabinet = await this.db.cabinet.findUnique({
-      where: { id: cabinetId },
-      select: { plan: true },
-    });
-    if (cabinet?.plan !== "PRO")
-      throw new ForbiddenException("ИИ-агент доступен на тарифе Pro");
     const question = field(body, "question", 1, 2000);
     const history = field(body, "history", 0, 8000);
     const sources =
@@ -324,22 +323,40 @@ export class LearningController {
       sources: context,
     };
     const images = pages.length ? pages : undefined;
-    if (input.mode === "test") {
+    if (input.mode === "test" || input.mode === "auto") {
+      const automatic = input.mode === "auto";
       const current = input.current
         ? validateTestDraft({ questions: input.current }).value
         : undefined;
-      if (input.current && !current)
+      if (!automatic && input.current && !current)
         throw new BadRequestException(
           "Проверьте текущие вопросы перед редактированием",
         );
-      const { draft } = await metered(this.db, cabinetId, "TEST_DRAFT", () =>
-        this.openRouter.generateTestDraft(
-          JSON.stringify({ ...payload, current }),
-          (current ? "Верни весь тест с изменениями. " : "Составь тест. ") +
-            question,
-          images,
-        ),
-      );
+      const { draft, answer } = automatic
+        ? await metered(this.db, cabinetId, "COURSE_CHAT", () =>
+            this.openRouter.assistTestEditor(
+              {
+                ...payload,
+                current: Array.isArray(input.current)
+                  ? input.current.slice(0, 100)
+                  : [],
+              },
+              images,
+            ),
+          )
+        : {
+            ...(await metered(this.db, cabinetId, "TEST_DRAFT", () =>
+              this.openRouter.generateTestDraft(
+                JSON.stringify({ ...payload, current }),
+                (current
+                  ? "Верни весь тест с изменениями. "
+                  : "Составь тест. ") + question,
+                images,
+              ),
+            )),
+            answer: undefined,
+          };
+      if (!draft) return { answer };
       if (current) {
         for (const question of draft.questions) {
           const original = current.questions.find(
@@ -355,7 +372,7 @@ export class LearningController {
       }
 
       return {
-        answer: "Подготовлено вопросов: " + draft.questions.length,
+        answer: answer ?? "Подготовлено вопросов: " + draft.questions.length,
         questions: draft.questions,
       };
     }

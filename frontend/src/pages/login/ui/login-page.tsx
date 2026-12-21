@@ -1,3 +1,4 @@
+import { LegalLinks } from "@/shared/ui/legal-links";
 import { useActionNotification } from "@/shared/lib/use-action-notification";
 import {
   Alert,
@@ -251,6 +252,10 @@ export function LoginPage() {
               )}
             </Stack>
           )}
+          <Text size="xs" c="dimmed">
+            Для входа используется служебный cookie сессии.
+          </Text>
+          <LegalLinks />
         </Stack>
       </Paper>
     </Box>

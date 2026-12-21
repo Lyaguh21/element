@@ -46,3 +46,23 @@ test("preserve descriptive lesson names", () => {
     "Домашнее задание · Практика углеводороды",
   );
 });
+
+test("tutor and correction titles use the lesson topic", () => {
+  assert.equal(
+    workTitle({
+      homeworkId: "a",
+      topic: "Практика углеводороды",
+      purpose: "INITIAL",
+      title: "Практика · Задания - Практика по углеводородам (1)",
+    }),
+    "Домашнее задание · Практика углеводороды",
+  );
+  assert.equal(
+    workTitle({
+      topic: "2. Алканы",
+      purpose: "CORRECTION",
+      title: "ДЗ · Алканы",
+    }),
+    "РНО · Алканы",
+  );
+});

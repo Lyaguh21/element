@@ -1,16 +1,17 @@
+import Link from "next/link";
 import { loginUrl, navigation } from "../content";
 
 const legal = [
-  "Политика конфиденциальности",
-  "Пользовательское соглашение",
-  "Условия оплаты и подписки",
-  "Информация о правообладателе",
-];
+  ["Персональные данные", "#privacy"],
+  ["Cookie и хранение в браузере", "#cookies"],
+  ["Подписка и возврат", "#subscription"],
+  ["Правообладатель и контакты", "#operator"],
+] as const;
 
 export function Footer({
   onInfo,
 }: {
-  onInfo: (title: string, text?: string) => void;
+  onInfo: (title: string, text: string) => void;
 }) {
   return (
     <footer className="bg-ink pt-16 pb-9 text-white">
@@ -50,42 +51,25 @@ export function Footer({
           </div>
           <div className="grid content-start gap-4 text-[15px]">
             <h2 className="text-[11px] font-medium text-[#d9fa60]">НА СВЯЗИ</h2>
-            <button
-              type="button"
-              className="footer-link"
-              onClick={() =>
-                onInfo("Контакты", "Контакты появятся после запуска сервиса.")
-              }
-            >
+            <Link href="/legal#operator" className="footer-link">
               Контакты
-            </button>
-            <button
-              type="button"
+            </Link>
+            <a
+              href={loginUrl.replace(/\/login$/, "/support")}
               className="footer-link"
-              onClick={() =>
-                onInfo(
-                  "Техническая поддержка",
-                  "Поддержка станет доступна после запуска сервиса.",
-                )
-              }
             >
               Техническая поддержка
-            </button>
+            </a>
             <a href={loginUrl} className="footer-link">
               Войти в кабинет
             </a>
           </div>
         </div>
         <div className="mt-10 grid gap-4 border-t border-[#34473a] pt-10 text-[11px] text-footer-muted sm:grid-cols-2 lg:grid-cols-4">
-          {legal.map((title) => (
-            <button
-              key={title}
-              type="button"
-              className="footer-link"
-              onClick={() => onInfo(title)}
-            >
+          {legal.map(([title, hash]) => (
+            <Link key={hash} href={"/legal" + hash} className="footer-link">
               {title}
-            </button>
+            </Link>
           ))}
         </div>
       </div>

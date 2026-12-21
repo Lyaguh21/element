@@ -31,6 +31,11 @@ const categories = [
     label: "Занятия",
     description: "Напоминания о занятиях",
   },
+  {
+    key: "notifyBugReports",
+    label: "Баг-репорты",
+    description: "Новые обращения в поддержку",
+  },
   { key: "notifyPayments", label: "Оплаты", description: "Записи о переводах" },
 ] as const;
 type Category = (typeof categories)[number]["key"];
@@ -124,30 +129,37 @@ export function TelegramSettings({ panel = false }: { panel?: boolean }) {
           </Text>
           <Divider />
           <Stack gap={12}>
-            {categories.map(({ key: category, label, description }) => (
-              <Group key={category} justify="space-between" wrap="nowrap">
-                <Stack gap={2}>
-                  <Text size="sm" fw={500}>
-                    {label}
-                  </Text>
-                  <Text size="xs" c="dimmed">
-                    {description}
-                  </Text>
-                </Stack>
-                <Switch
-                  aria-label={label}
-                  checked={status.data?.preferences?.[category] ?? true}
-                  disabled={preference.isPending || !status.data?.preferences}
-                  onChange={(event) =>
-                    preference.mutate({
-                      category,
-                      enabled: event.currentTarget.checked,
-                    })
-                  }
-                  classNames={{ track: styles.track, thumb: styles.thumb }}
-                />
-              </Group>
-            ))}
+            {categories
+              .filter(({ key }) => {
+                if (account?.role === "ADMIN")
+                  return key === "notifyBugReports";
+                if (account?.role === "PARENT") return key === "notifyPayments";
+                return key !== "notifyBugReports";
+              })
+              .map(({ key: category, label, description }) => (
+                <Group key={category} justify="space-between" wrap="nowrap">
+                  <Stack gap={2}>
+                    <Text size="sm" fw={500}>
+                      {label}
+                    </Text>
+                    <Text size="xs" c="dimmed">
+                      {description}
+                    </Text>
+                  </Stack>
+                  <Switch
+                    aria-label={label}
+                    checked={status.data?.preferences?.[category] ?? true}
+                    disabled={preference.isPending || !status.data?.preferences}
+                    onChange={(event) =>
+                      preference.mutate({
+                        category,
+                        enabled: event.currentTarget.checked,
+                      })
+                    }
+                    classNames={{ track: styles.track, thumb: styles.thumb }}
+                  />
+                </Group>
+              ))}
           </Stack>
           <Divider />
           <Button
@@ -162,7 +174,11 @@ export function TelegramSettings({ panel = false }: { panel?: boolean }) {
       ) : (
         <>
           <Text size="sm" c="dimmed">
-            Получайте уведомления о работах, занятиях и оплатах в Telegram.
+            {account?.role === "ADMIN"
+              ? "Получайте уведомления о новых обращениях без содержимого баг-репортов."
+              : account?.role === "PARENT"
+                ? "Получайте уведомления об оплате занятий в Telegram."
+                : "Получайте уведомления о работах, занятиях и оплатах в Telegram."}
           </Text>
           {status.data && !status.data.enabled && (
             <Text c="dimmed" size="xs">

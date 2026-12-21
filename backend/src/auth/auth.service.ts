@@ -197,7 +197,7 @@ export class AuthService {
       where: { id: account.cabinetId },
       select: { plan: true },
     });
-    return { plan: cabinet.plan, aiAgentAvailable: cabinet.plan === "PRO" };
+    return { plan: cabinet.plan, aiAgentAvailable: true };
   }
 
   async changeTimeZone(account: Account, utcOffsetMinutes: number) {

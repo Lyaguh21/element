@@ -1,3 +1,6 @@
+import { AccuracyChart } from "@/entities/work/ui/accuracy-chart";
+import { WorkScore } from "@/entities/work/ui/work-score";
+import { bestReviewedAttempts } from "@/entities/work";
 import {
   resumeLesson,
   taskTitle,
@@ -28,7 +31,12 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
-import { financeQuery, formatMoney, remainingAmount } from "@/entities/finance";
+import {
+  dateInMoscow,
+  financeQuery,
+  formatMoney,
+  remainingAmount,
+} from "@/entities/finance";
 import { calendarQuery } from "@/entities/calendar";
 import { sessionQuery } from "@/entities/session";
 import {
@@ -70,11 +78,14 @@ function pending(data: FamilySummary) {
         id: w.id,
         title: workTitle(w, data),
         courseTitle: w.courseTitle,
-        type: w.homeworkId
-          ? "ДЗ"
-          : w.purpose === "INITIAL"
-            ? "Пробник"
-            : "Повторная работа",
+        type:
+          w.purpose === "CORRECTION"
+            ? "РНО"
+            : w.homeworkId
+              ? "ДЗ"
+              : w.purpose === "INITIAL"
+                ? "Пробник"
+                : "Повторная работа",
         due: w.cutoff ?? w.dueAt,
         url: "/student/work/" + w.id,
         started: !!w.startedAt,
@@ -377,20 +388,22 @@ export function FamilyHome({ parent = false }: { parent?: boolean }) {
                     {parent ? "Последний результат" : "Последняя работа"}
                   </Title>
                   {last && (
-                    <Badge color="gray" variant="light">
+                    <Badge color="green" variant="light">
                       Проверено
                     </Badge>
                   )}
                 </Group>
                 {last ? (
                   <>
-                    <Text fw={600}>{last.title}</Text>
+                    <Text fw={600}>{workTitle(last, data)}</Text>
                     <Text size="sm" c="dimmed">
                       Проверено {formatWorkDate(last.reviewedAt!, offset)}
                     </Text>
-                    <Title order={2}>
-                      {last.score} из {last.maximum} · {pct(average([last]))}
-                    </Title>
+                    <WorkScore
+                      score={last.score}
+                      maximum={last.maximum}
+                      prominent
+                    />
                     <Button
                       w="fit-content"
                       component={Link}
@@ -483,9 +496,20 @@ function Results({ data, parent }: { data: FamilySummary; parent: boolean }) {
                           " · " + formatWorkDate(w.submittedAt, offset)}
                       </Text>
                     </Table.Td>
-                    <Table.Td>{workStatus(w)}</Table.Td>
                     <Table.Td>
-                      {w.score === null ? "—" : w.score + " из " + w.maximum}
+                      <Badge
+                        variant="light"
+                        color={w.reviewedAt ? "green" : "orange"}
+                        tt="none"
+                      >
+                        {workStatus(w)}
+                      </Badge>
+                    </Table.Td>
+                    <Table.Td>
+                      <WorkScore
+                        score={w.reviewedAt ? w.score : null}
+                        maximum={w.maximum}
+                      />
                     </Table.Td>
                     {!parent && (
                       <Table.Td ta="right">
@@ -620,7 +644,31 @@ export function FamilyProgress() {
   const { data, error } = useQuery(familyWorks);
   const parent = useQuery(sessionQuery).data?.role === "PARENT";
   if (!data) return <Text>{error?.message ?? "Загружаем прогресс…"}</Text>;
-  const results = reviewed(data.works);
+  const results = bestReviewedAttempts(reviewed(data.works));
+  const weekMs = 7 * 86400000;
+  const end = Date.parse(dateInMoscow() + "T00:00:00+03:00") + 86400000;
+  const label = new Intl.DateTimeFormat("ru-RU", {
+    day: "numeric",
+    month: "short",
+    timeZone: "Europe/Moscow",
+  });
+  const trend = [4, 3, 2, 1].map((week) => {
+    const start = end - week * weekMs;
+    const checked = bestReviewedAttempts(
+      data.works.filter((work) => {
+        const date = Date.parse(work.reviewedAt ?? "");
+        return date >= start && date < start + weekMs;
+      }),
+    );
+    const total = checked.reduce((sum, work) => sum + work.maximum, 0);
+    const score = total
+      ? Math.round(
+          (100 * checked.reduce((sum, work) => sum + (work.score ?? 0), 0)) /
+            total,
+        )
+      : null;
+    return { date: label.format(start), score };
+  });
   const mocks = results.filter((w) => !w.homeworkId && w.purpose === "INITIAL");
   return (
     <Stack gap={20}>
@@ -633,6 +681,9 @@ export function FamilyProgress() {
         </Text>
       </Stack>
       <Stats data={data} />
+      <Paper className={styles.panel}>
+        <AccuracyChart data={trend} />
+      </Paper>
       {parent && <ParentMonth />}
       <Paper className={styles.panel}>
         <Stack gap="xs">
@@ -642,7 +693,7 @@ export function FamilyProgress() {
               <Text>Проверено · {mocks.length}</Text>
               <Text>Средний результат · {pct(average(mocks))}</Text>
               <Text>
-                Последний · {mocks[0].title} · {mocks[0].score} из{" "}
+                Последний · {workTitle(mocks[0], data)} · {mocks[0].score} из{" "}
                 {mocks[0].maximum}
               </Text>
             </Group>
@@ -709,32 +760,7 @@ export function FamilyProgress() {
         );
       })}
       {!data.courses.length && <Text c="dimmed">Нет назначенных курсов</Text>}
-      {results.length > 0 && (
-        <Paper className={styles.panel}>
-          <Stack>
-            <Title order={2}>Динамика правильности</Title>
-            {[3, 2, 1, 0].map((n) => {
-              const start = Date.now() - (n + 1) * 604800000;
-              const mean = average(
-                results.filter(
-                  (w) =>
-                    Date.parse(w.reviewedAt!) >= start &&
-                    Date.parse(w.reviewedAt!) < start + 604800000,
-                ),
-              );
-              return (
-                <Group key={n}>
-                  <Text size="sm" w={86}>
-                    {new Date(start).toLocaleDateString("ru-RU")}
-                  </Text>
-                  <Progress flex={1} color="ink" value={mean ?? 0} />
-                  <Text w={48}>{pct(mean)}</Text>
-                </Group>
-              );
-            })}
-          </Stack>
-        </Paper>
-      )}
+
       <Results data={data} parent={parent} />
     </Stack>
   );

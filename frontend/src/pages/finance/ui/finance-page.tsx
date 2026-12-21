@@ -140,7 +140,6 @@ function TransferDetails({
       <Stack>
         {parent ? (
           <>
-            {summary}
             {details.link && validLink && (
               <Stack align="center">
                 <Paper p="sm" bg="white">
@@ -149,9 +148,11 @@ function TransferDetails({
                 <Text size="sm">Отсканируйте QR в приложении банка</Text>
               </Stack>
             )}
-            {details.legacy && (
-              <Text style={{ whiteSpace: "pre-wrap" }}>{details.legacy}</Text>
-            )}
+            {details.legacy &&
+              details.legacy.trim() !==
+                "Тестовый получатель. Реальный перевод не требуется." && (
+                <Text style={{ whiteSpace: "pre-wrap" }}>{details.legacy}</Text>
+              )}
             {details.recipient && (
               <Text fw={500}>Получатель · {details.recipient}</Text>
             )}
@@ -167,17 +168,16 @@ function TransferDetails({
                 Перейти к оплате по СБП
               </Button>
             )}
+            {summary}
             {!value && (
               <Text c="dimmed">Репетитор пока не указал реквизиты.</Text>
             )}
           </>
         ) : (
           <>
-            {details.legacy && (
-              <Alert title="Ранее сохранённые реквизиты">
-                {details.legacy}
-              </Alert>
-            )}
+            <Alert>
+              Эти реквизиты будут доступны родителю для оплаты занятий.
+            </Alert>
             {(
               [
                 ["recipient", "ФИО получателя", "Иванов Иван Иванович", 120],
@@ -1062,12 +1062,37 @@ export function ParentFinance() {
   const history = location.hash === "#history";
   const query = useQuery(financeQuery(month + "-01"));
   const data = useQuery(familyWorks).data;
-  const action = useLedgerMutation();
+  const [selected, setSelected] = useState<string[]>([]);
+  const client = useQueryClient();
+  const notify = useActionNotification();
+  const report = useMutation({
+    mutationFn: async (chosen: LedgerRow[]) => {
+      const results = await Promise.allSettled(
+        chosen.map((row) => updateLedger(row, { action: "report" })),
+      );
+      const sent = chosen.filter(
+        (_, index) => results[index].status === "fulfilled",
+      );
+      setSelected((current) =>
+        current.filter((id) => !sent.some((row) => row.id === id)),
+      );
+      if (sent.length) notify("Сообщение о переводе отправлено");
+      await client.invalidateQueries({ queryKey: ["finance"] });
+      if (sent.length < chosen.length) {
+        throw new Error(
+          sent.length
+            ? "Часть занятий отправлена на проверку. Проверьте оставшиеся и повторите отправку."
+            : "Не удалось сообщить о переводе. Проверьте список занятий и повторите отправку.",
+        );
+      }
+    },
+  });
   const rows = query.data?.rows ?? [],
     unpaid = rows.filter((r) => remainingAmount(r) > 0 && !r.reportedAt),
     reported = rows.filter((r) => r.reportedAt),
     paid = rows.filter((r) => r.paidKopecks);
   const total = sum(unpaid, remainingAmount);
+  const chosen = unpaid.filter((row) => selected.includes(row.id));
   return (
     <Stack gap={24}>
       <Group justify="space-between">
@@ -1087,11 +1112,7 @@ export function ParentFinance() {
         />
       </Group>
       {query.isPending && <Text>Загружаем оплаты…</Text>}
-      {(query.error || action.error) && (
-        <Alert color="red">
-          {query.error?.message ?? action.error?.message}
-        </Alert>
-      )}
+      {query.error && <Alert color="red">{query.error.message}</Alert>}
       {query.data && (
         <SimpleGrid cols={{ base: 1, md: 2 }} className={styles.parentGrid}>
           <Stack>
@@ -1215,35 +1236,53 @@ export function ParentFinance() {
           value={query.data.transferDetails}
           close={() => {
             setDetails(false);
+            setSelected([]);
+            report.reset();
             if (location.search)
               navigate("/parent/finances", { replace: true });
           }}
           summary={
-            <Stack>
-              <Text fw={600} size="lg">
-                К переводу · {formatMoney(total)}
-              </Text>
-              {unpaid.map((row) => (
-                <Group key={row.id} justify="space-between">
-                  <Text size="sm">
-                    {shortDate(row.date)} · {formatMoney(remainingAmount(row))}
+            <Stack gap="sm">
+              <Divider />
+              <Text fw={600}>За какие занятия вы перевели оплату?</Text>
+              {unpaid.length ? (
+                <>
+                  <Checkbox.Group value={selected} onChange={setSelected}>
+                    <Stack gap="sm">
+                      {unpaid.map((row) => (
+                        <Checkbox
+                          key={row.id}
+                          value={row.id}
+                          disabled={report.isPending}
+                          label={
+                            row.title +
+                            " · " +
+                            shortDate(row.date) +
+                            " · " +
+                            formatMoney(remainingAmount(row))
+                          }
+                        />
+                      ))}
+                    </Stack>
+                  </Checkbox.Group>
+                  <Text fw={600}>
+                    Выбрано на {formatMoney(sum(chosen, remainingAmount))}
                   </Text>
                   <Button
-                    variant="light"
-                    disabled={action.isPending}
-                    onClick={() =>
-                      action.mutate({ row, change: { action: "report" } })
-                    }
+                    disabled={!chosen.length}
+                    loading={report.isPending}
+                    onClick={() => report.mutate(chosen)}
                   >
-                    Я перевёл оплату
+                    Сообщить о переводе
                   </Button>
-                </Group>
-              ))}
-              {action.error && (
-                <Alert color="red">{action.error.message}</Alert>
+                </>
+              ) : (
+                <Text size="sm" c="dimmed">
+                  Нет занятий, по которым нужно сообщить о переводе.
+                </Text>
               )}
-              {action.isSuccess && (
-                <Text>Репетитор получил сообщение о переводе</Text>
+              {report.error && (
+                <Alert color="red">{report.error.message}</Alert>
               )}
             </Stack>
           }

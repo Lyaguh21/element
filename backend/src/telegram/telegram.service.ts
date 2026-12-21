@@ -12,7 +12,11 @@ import { CalendarService } from "../calendar/calendar.service.js";
 import { Database } from "../database.js";
 import { Prisma } from "../generated/prisma/client.js";
 import type { Account } from "../generated/prisma/client.js";
-import { telegramPreference, telegramText } from "./telegram-events.js";
+import {
+  telegramPreference,
+  telegramRoleScope,
+  telegramText,
+} from "./telegram-events.js";
 
 const blank = {
   tokenHash: null,
@@ -30,7 +34,10 @@ const privateChat = (value: unknown) =>
 function allowed(account: Account) {
   if (
     account.mustChangePassword ||
-    (account.role !== "TUTOR" && account.role !== "STUDENT")
+    (account.role !== "TUTOR" &&
+      account.role !== "STUDENT" &&
+      account.role !== "PARENT" &&
+      account.role !== "ADMIN")
   )
     throw new ForbiddenException();
 }
@@ -96,16 +103,25 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
         notifyWork: link.notifyWork,
         notifyLessons: link.notifyLessons,
         notifyPayments: link.notifyPayments,
+        notifyBugReports: link.notifyBugReports,
       },
     };
   }
 
   async setPreference(
     account: Account,
-    category: "notifyWork" | "notifyLessons" | "notifyPayments",
+    category: keyof Pick<
+      import("../generated/prisma/client.js").TelegramLink,
+      "notifyWork" | "notifyLessons" | "notifyPayments" | "notifyBugReports"
+    >,
     enabled: boolean,
   ) {
     allowed(account);
+    if (
+      (account.role === "PARENT" && category !== "notifyPayments") ||
+      (account.role === "ADMIN") !== (category === "notifyBugReports")
+    )
+      throw new ForbiddenException();
     if (!this.configured)
       throw new ServiceUnavailableException("Бот платформы ещё не настроен");
     const changed = await this.db.telegramLink.updateMany({
@@ -248,7 +264,10 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
         chatId: null,
         expiresAt: { gt: new Date() },
         OR: [{ candidateChat: null }, { candidateChat: chatId }],
-        account: { enabled: true, mustChangePassword: false },
+        account: {
+          enabled: true,
+          mustChangePassword: false,
+        },
       },
       data: { candidateChat: chatId, candidateLabel: label },
     });
@@ -344,7 +363,11 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
           accountId: item.accountId,
           chatId: { not: null },
           [telegramPreference[item.kind]]: true,
-          account: { enabled: true, mustChangePassword: false },
+          account: {
+            enabled: true,
+            mustChangePassword: false,
+            ...telegramRoleScope(item.kind),
+          },
         },
         select: { chatId: true },
       });

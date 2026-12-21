@@ -22,6 +22,7 @@ enum Plan {
 
 model Cabinet {
   aiLimit Int?
+  openRouterSecret String?
   id        String    @id @default(uuid()) @db.Uuid
   name      String    @db.VarChar(120)
   createdAt DateTime  @default(now()) @db.Timestamptz
@@ -81,6 +82,7 @@ model AiUsage {
   cabinetId        String   @db.Uuid
   cabinet          Cabinet  @relation(fields: [cabinetId], references: [id], onDelete: Cascade)
   operation        String   @db.VarChar(32)
+  costMicros       Int?
   promptTokens     Int?
   completionTokens Int?
   createdAt        DateTime @default(now()) @db.Timestamptz
@@ -444,6 +446,7 @@ model TelegramLink {
   notifyWork      Boolean   @default(true)
   notifyLessons   Boolean   @default(true)
   notifyPayments  Boolean   @default(true)
+  notifyBugReports Boolean @default(true)
 }
 
 model TelegramNotice {

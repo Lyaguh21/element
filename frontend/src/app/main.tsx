@@ -13,6 +13,8 @@ import { RouterProvider } from "react-router/dom";
 import { router } from "./router";
 import { cssVariablesResolver, theme } from "./theme";
 
+import VersionBadge from "@/shared/ui/version-badge/version-badge";
+
 const queryClient = new QueryClient();
 
 createRoot(document.getElementById("root")!).render(
@@ -23,6 +25,7 @@ createRoot(document.getElementById("root")!).render(
       forceColorScheme="light"
     >
       <Notifications position="bottom-right" limit={4} />
+      <VersionBadge />
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
       </QueryClientProvider>

@@ -17,6 +17,10 @@ export function Pricing({ onSelect }: { onSelect: (name: string) => void }) {
             <br />
             Ваш формат работы.
           </h2>
+          <p className="mt-4 max-w-xl text-detail">
+            Планируемая стоимость за месяц. Оформление подписки пока закрыто.
+            Автопродление не предусмотрено.
+          </p>
         </Reveal>
         <div className="mt-10 grid gap-6 md:grid-cols-2">
           {plans.map(({ name, price, description, items }, index) => {
@@ -60,7 +64,7 @@ export function Pricing({ onSelect }: { onSelect: (name: string) => void }) {
                     onClick={() => onSelect(name)}
                     className="self-start"
                   >
-                    Выбрать {name}{" "}
+                    Подробнее о {name}{" "}
                     <IconArrowUpRight size={16} aria-hidden="true" />
                   </PlanButton>
                 </article>

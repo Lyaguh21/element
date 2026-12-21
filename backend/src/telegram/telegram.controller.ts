@@ -41,7 +41,8 @@ export class TelegramController {
       !("enabled" in body) ||
       (body.category !== "notifyWork" &&
         body.category !== "notifyLessons" &&
-        body.category !== "notifyPayments") ||
+        body.category !== "notifyPayments" &&
+        body.category !== "notifyBugReports") ||
       typeof body.enabled !== "boolean"
     )
       throw new BadRequestException(

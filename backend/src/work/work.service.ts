@@ -28,7 +28,7 @@ import { OpenRouter } from "../learning/openrouter.js";
 
 const include = {
   assignment: true,
-  root: { select: { assignmentId: true } },
+  root: { select: { assignmentId: true, homeworkId: true } },
   student: { select: { account: { select: { name: true } } } },
 } as const;
 type Delivery = Prisma.WorkDeliveryGetPayload<{ include: typeof include }>;
@@ -413,8 +413,33 @@ export class WorkService {
     const settled = await Promise.all(
       rows.map((row) => this.settleExpired(row)),
     );
+    const homeworkIds = [
+      ...new Set(
+        settled.flatMap((row) => {
+          const id = row.homeworkId ?? row.root?.homeworkId;
+          return id ? [id] : [];
+        }),
+      ),
+    ];
+    const topics = new Map<string, string>();
+    if (homeworkIds.length) {
+      const courses = await this.db.course.findMany({
+        where: { cabinetId, tests: { some: { id: { in: homeworkIds } } } },
+        select: { outline: true },
+      });
+      const visit = (nodes: CourseNode[]) => {
+        for (const node of nodes) {
+          if (node.type === "folder") visit(node.children);
+          else for (const id of workIds(node)) topics.set(id, node.title);
+        }
+      };
+      for (const { outline } of courses)
+        for (const section of (outline as CourseBundle).sections)
+          visit(section.children);
+    }
     return settled.map((row) => ({
       ...summary(row),
+      topic: topics.get(row.homeworkId ?? row.root?.homeworkId ?? ""),
 
       ...(studentId
         ? row.assignment.durationMinutes && !row.reviewedAt
@@ -454,7 +479,12 @@ export class WorkService {
     );
   }
 
-  async retake(cabinetId: string, id: string, positions: number[]) {
+  async retake(
+    cabinetId: string,
+    id: string,
+    positions: number[],
+    correction = false,
+  ) {
     const row = await this.settleExpired(await this.find(cabinetId, id));
     if (!row.submittedAt || row.assignment.purpose === "CORRECTION")
       throw new ConflictException(
@@ -469,7 +499,7 @@ export class WorkService {
     if (chosen.some((question) => !question))
       throw new BadRequestException("Некоторые вопросы недоступны");
     const purpose =
-      chosen.length === questions.length ? "RETAKE" : "CORRECTION";
+      correction || chosen.length < questions.length ? "CORRECTION" : "RETAKE";
     return this.createRepeat(root, chosen, purpose);
   }
 
@@ -488,17 +518,20 @@ export class WorkService {
         "Работа над ошибками откроется после результата",
       );
     }
-    const questions = row.assignment.questions as DraftQuestion[];
-    const { points } = gradeWork(questions, row.answers as Answer[]);
-    const wrong = questions.filter(
-      (item, index) =>
-        points[index] !== null && points[index]! < (item.maxScore ?? 1),
-    );
-    if (!wrong.length)
-      throw new BadRequestException(
-        "В этой работе нет заданий для автоматического повторения",
-      );
-    return this.createRepeat(row, wrong, "CORRECTION");
+    const assigned = await this.db.workDelivery.findFirst({
+      where: {
+        cabinetId: student.cabinetId,
+        studentId: student.id,
+        rootId: row.rootId ?? row.id,
+        assignment: { purpose: "CORRECTION" },
+        submittedAt: null,
+      },
+      orderBy: { assignment: { createdAt: "desc" } },
+      select: { id: true },
+    });
+    if (!assigned)
+      throw new ConflictException("Репетитор ещё не выдал работу над ошибками");
+    return assigned;
   }
 
   private async createRepeat(
@@ -562,12 +595,6 @@ export class WorkService {
   }
 
   async suggestGrade(cabinetId: string, id: string, position: number) {
-    const cabinet = await this.db.cabinet.findUnique({
-      where: { id: cabinetId },
-      select: { plan: true },
-    });
-    if (cabinet?.plan !== "PRO")
-      throw new ForbiddenException("ИИ-агент доступен на тарифе Pro");
     const row = await this.settleExpired(await this.find(cabinetId, id));
     if (!row.submittedAt) throw new ConflictException("Работа ещё не сдана");
     const questions = row.assignment.questions as DraftQuestion[];

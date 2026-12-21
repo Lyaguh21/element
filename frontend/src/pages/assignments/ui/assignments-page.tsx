@@ -1,9 +1,9 @@
+import { PageBreadcrumbs } from "@/shared/ui/page-breadcrumbs";
 import { workTitle } from "@/entities/work/model/student-course";
 import type { WorkDetails } from "@/entities/work";
 import {
   IconChevronDown,
   IconPencil,
-  IconChevronLeft,
   IconCircleCheck,
   IconCircleX,
   IconCheck,
@@ -202,16 +202,10 @@ function ReviewPage({ id, close }: { id: string; close: () => void }) {
   const offset = useQuery(sessionQuery).data?.utcOffsetMinutes;
   return (
     <Stack className={styles.page} gap={14}>
-      <Button
-        variant="subtle"
-        px={0}
-        w="fit-content"
-        size="compact-sm"
-        leftSection={<IconChevronLeft size={16} />}
-        onClick={close}
-      >
-        Работы / Проверка {detail?.homeworkId ? "ДЗ" : "работы"}
-      </Button>
+      <PageBreadcrumbs
+        parents={[{ label: "Работы", to: "/assignments" }]}
+        current={detail?.homeworkId ? "Проверка ДЗ" : "Проверка работы"}
+      />
       {query.isPending && <Text>Загружаем работу…</Text>}
       {query.error && <Alert color="red">{query.error.message}</Alert>}
       {detail && (
@@ -290,11 +284,25 @@ function ReviewForm({
   const client = useQueryClient();
   const plan = useQuery(planQuery);
   const [feedback, setFeedback] = useState(detail?.feedback ?? "");
+  const [repeatMode, setRepeatMode] = useState<"correction" | "retake" | null>(
+    null,
+  );
   const [repeatQuestions, setRepeatQuestions] = useState<string[]>([]);
   const repeat = useMutation({
-    mutationFn: () => issueRetake(id, repeatQuestions.map(Number)),
+    mutationFn: () =>
+      issueRetake(
+        id,
+        repeatMode === "correction" ? repeatQuestions.map(Number) : [],
+        repeatMode === "correction",
+      ),
     onSuccess: () => {
-      notify("Повторная работа доступна ученику");
+      notify(
+        repeatMode === "correction"
+          ? "РНО выдана"
+          : "Повторная работа доступна ученику",
+      );
+      setRepeatMode(null);
+      void client.invalidateQueries(teacherWorks);
       return client.invalidateQueries(teacherWorks);
     },
   });
@@ -742,40 +750,6 @@ function ReviewForm({
             )}
             {sent && (
               <Stack mt="auto">
-                {detail.purpose !== "CORRECTION" && (
-                  <Paper className={styles.secondary} p={16}>
-                    <Stack gap={8}>
-                      <MultiSelect
-                        label="Вопросы для повторения"
-                        placeholder="Все вопросы"
-                        clearable
-                        description="Выбранная часть попадёт в работу над ошибками. Для повторной попытки выдайте все вопросы."
-                        data={detail.questions.map(({ text }, index) => ({
-                          value: String(index),
-                          label: `${index + 1}. ${text.slice(0, 90)}`,
-                        }))}
-                        value={repeatQuestions}
-                        onChange={setRepeatQuestions}
-                      />
-                      {repeat.error && (
-                        <Alert color="red" role="alert">
-                          {repeat.error.message}
-                        </Alert>
-                      )}
-                      <Button
-                        variant="light"
-                        w="fit-content"
-                        loading={repeat.isPending}
-                        onClick={() => repeat.mutate()}
-                      >
-                        {repeatQuestions.length &&
-                        repeatQuestions.length < questions.length
-                          ? "Выдать РНО"
-                          : "Выдать повторно"}
-                      </Button>
-                    </Stack>
-                  </Paper>
-                )}
                 <Group justify="space-between">
                   <Button
                     variant="light"
@@ -786,6 +760,33 @@ function ReviewForm({
                   >
                     Изменить оценку
                   </Button>
+                  {detail.purpose !== "CORRECTION" && (
+                    <>
+                      <Button
+                        variant="light"
+                        onClick={() => {
+                          repeat.reset();
+                          setRepeatQuestions(
+                            indexes
+                              .filter((i) => (marks[i] ?? 0) < max(i))
+                              .map(String),
+                          );
+                          setRepeatMode("correction");
+                        }}
+                      >
+                        Выдать РНО
+                      </Button>
+                      <Button
+                        variant="light"
+                        onClick={() => {
+                          repeat.reset();
+                          setRepeatMode("retake");
+                        }}
+                      >
+                        Выдать повторно
+                      </Button>
+                    </>
+                  )}
                   <Button onClick={close}>Вернуться к работам</Button>
                 </Group>
               </Stack>
@@ -808,21 +809,58 @@ function ReviewForm({
             <Divider />
             {row("Тестовая часть", sum(auto), sum(auto, true))}
             {row("Развёрнутые", sum(manual), sum(manual, true))}
-            <Divider />
-            <Text size="sm" c="dimmed">
-              {sent ? manual.length : manual.length - missing.length} из{" "}
-              {manual.length} проверены
-            </Text>
             <Button
-              w="fit-content"
-              variant="light"
+              fullWidth
               leftSection={<IconChevronRight size={16} />}
               onClick={() => navigate("summary")}
             >
-              Открыть итог
+              Перейти к итогу
             </Button>
           </Stack>
         </Paper>
+      )}
+      {repeatMode && (
+        <Modal
+          opened
+          centered
+          onClose={() => {
+            if (!repeat.isPending) setRepeatMode(null);
+          }}
+          title={
+            repeatMode === "correction"
+              ? "Выдать РНО"
+              : "Выдать повторную работу"
+          }
+        >
+          <Stack>
+            {repeatMode === "correction" ? (
+              <MultiSelect
+                label="Вопросы для работы над ошибками"
+                placeholder="Выберите задания"
+                data={questions.map(({ text }, index) => ({
+                  value: String(index),
+                  label: index + 1 + ". " + text.slice(0, 90),
+                }))}
+                value={repeatQuestions}
+                onChange={setRepeatQuestions}
+                searchable
+                clearable
+              />
+            ) : (
+              <Text size="sm">
+                Ученику будут назначены все задания этой работы.
+              </Text>
+            )}
+            {repeat.error && <Alert color="red">{repeat.error.message}</Alert>}
+            <Button
+              loading={repeat.isPending}
+              disabled={repeatMode === "correction" && !repeatQuestions.length}
+              onClick={() => repeat.mutate()}
+            >
+              {repeatMode === "correction" ? "Выдать РНО" : "Выдать повторно"}
+            </Button>
+          </Stack>
+        </Modal>
       )}
     </Box>
   );

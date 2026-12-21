@@ -19,9 +19,10 @@ export function rememberLesson(courseId: string, user: string, id: string) {
 export function taskTitle(title: string, kind: string) {
   const clean = title
     .replace(
-      /^(?:(?:\d+[.)]|(?:дз|домашнее задание|пробник)(?=\s|[·:—–-]))\s*[·:—–-]?\s*)+/iu,
+      /^(?:(?:\d+[.)]|(?:дз|домашнее задание|пробник|рно)(?=\s|[·:—–-]))\s*[·:—–-]?\s*)+/iu,
       "",
     )
+    .replace(/^(?:(?:практика|задания)\s*[·:—–-]\s*)+/iu, "")
     .trim();
   return kind + " · " + (clean || title);
 }
@@ -32,11 +33,13 @@ export function workTitle(w: WorkSummary, data?: FamilySummary) {
         .find((l) => l.tasks.some((t) => t.id === w.homeworkId))
     : undefined;
   return taskTitle(
-    lesson?.title ?? w.title,
-    w.homeworkId
-      ? "Домашнее задание"
-      : w.purpose === "INITIAL"
-        ? "Пробник"
-        : "Повторная работа",
+    lesson?.title ?? w.topic ?? w.title,
+    w.purpose === "CORRECTION"
+      ? "РНО"
+      : w.purpose === "RETAKE"
+        ? "Повторная работа"
+        : w.homeworkId
+          ? "Домашнее задание"
+          : "Пробник",
   );
 }

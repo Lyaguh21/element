@@ -1,3 +1,4 @@
+import { queueTelegram } from "../telegram/telegram-events.js";
 import {
   ForbiddenException,
   Injectable,
@@ -124,9 +125,25 @@ export class AdminService {
 
   async reportBug(reporter: Account, title: string, description: string) {
     if (reporter.mustChangePassword) throw new ForbiddenException();
-    return this.db.bugReport.create({
-      data: { reporterId: reporter.id, title, description },
-      select: { id: true, status: true },
+    return this.db.$transaction(async (tx) => {
+      const report = await tx.bugReport.create({
+        data: { reporterId: reporter.id, title, description },
+        select: { id: true, status: true },
+      });
+      if (process.env.TELEGRAM_BOT_TOKEN) {
+        const admins = await tx.account.findMany({
+          where: { role: "ADMIN", enabled: true, mustChangePassword: false },
+          select: { id: true },
+        });
+        await queueTelegram(
+          tx,
+          admins.map(({ id }) => id),
+          "BUG_REPORT",
+          "bug@" + report.id,
+          "/admin?tab=bugs",
+        );
+      }
+      return report;
     });
   }
 }
