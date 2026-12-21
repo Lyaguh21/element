@@ -1,5 +1,5 @@
 import type { Ref } from "react";
-import { demoUrl } from "../content";
+import { loginUrl } from "../content";
 import { PrimaryButton, SecondaryButton } from "./button";
 
 export function NoticeDialog({
@@ -27,7 +27,7 @@ export function NoticeDialog({
         {text}
       </p>
       <div className="mt-6 flex flex-wrap gap-3">
-        <PrimaryButton href={demoUrl}>Открыть демо</PrimaryButton>
+        <PrimaryButton href={loginUrl}>Войти в кабинет</PrimaryButton>
         <SecondaryButton onClick={onClose}>Закрыть</SecondaryButton>
       </div>
     </dialog>

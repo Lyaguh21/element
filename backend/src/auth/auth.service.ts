@@ -13,7 +13,7 @@ import {
   dummyPasswordHash,
   hashPassword,
   newSecret,
-  normalizeLogin,
+  normalizeAccountLogin,
   tokenHash,
   verifyPassword,
 } from "./credentials.js";
@@ -42,7 +42,7 @@ export function publicAccount({
 
 function validatedLogin(value: string) {
   try {
-    return normalizeLogin(value);
+    return normalizeAccountLogin(value);
   } catch {
     throw new BadRequestException("Некорректный логин");
   }

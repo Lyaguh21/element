@@ -1,0 +1,10 @@
+**/node_modules
+**/.env
+**/.env.*
+**/.next
+**/out
+**/dist
+**/tsconfig.tsbuildinfo
+.git
+docs
+**/src/generated

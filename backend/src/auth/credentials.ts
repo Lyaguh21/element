@@ -10,6 +10,18 @@ export function normalizeLogin(login: string) {
   return normalized;
 }
 
+export function normalizeAccountLogin(login: string) {
+  const value = login.trim().toLowerCase();
+  if (
+    value.length <= 64 &&
+    /^[a-z0-9][a-z0-9._+\-]*@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(
+      value,
+    )
+  )
+    return value;
+  return normalizeLogin(value);
+}
+
 function derive(password: string, salt: Buffer) {
   return new Promise<Buffer>((resolve, reject) => {
     scrypt(

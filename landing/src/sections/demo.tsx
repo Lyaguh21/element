@@ -1,6 +1,6 @@
 import { PrimaryButton } from "../components/button";
 import { DemoGallery } from "../components/demo-gallery";
-import { demoUrl } from "../content";
+import { loginUrl } from "../content";
 import { Reveal } from "../ui";
 
 export function Demo() {
@@ -20,7 +20,7 @@ export function Demo() {
         <DemoGallery />
       </Reveal>
       <Reveal className="mt-5 flex justify-center">
-        <PrimaryButton href={demoUrl}>Попробовать</PrimaryButton>
+        <PrimaryButton href={loginUrl}>Войти в кабинет</PrimaryButton>
       </Reveal>
     </section>
   );

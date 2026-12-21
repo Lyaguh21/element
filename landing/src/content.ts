@@ -29,9 +29,11 @@ import {
   IconWorld,
 } from "@tabler/icons-react";
 
-export const loginUrl = "https://crm.element/login";
+const crmOrigin =
+  process.env.NEXT_PUBLIC_CRM_ORIGIN ?? "https://crm.element-edu.ru";
+export const loginUrl = crmOrigin + "/login";
 export const joinUrl = "https://t.me/Pashydym";
-export const demoUrl = "https://crm.element/demo";
+export const demoUrl = "#demo";
 
 export const navigation = [
   ["Возможности", "#features"],

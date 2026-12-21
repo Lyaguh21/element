@@ -9,6 +9,10 @@ export default function nextConfig(phase) {
   return {
     output: "export",
     basePath,
-    env: { NEXT_PUBLIC_BASE_PATH: basePath },
+    env: {
+      NEXT_PUBLIC_BASE_PATH: basePath,
+      NEXT_PUBLIC_CRM_ORIGIN:
+        process.env.NEXT_PUBLIC_CRM_ORIGIN ?? "https://crm.element-edu.ru",
+    },
   };
 }
