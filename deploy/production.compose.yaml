@@ -5,7 +5,7 @@ services:
       dockerfile: deploy/api.Dockerfile
     restart: unless-stopped
     environment:
-      DATABASE_URL: ${DATABASE_URL:?Set the Supabase PostgreSQL connection string}
+      DATABASE_URL: ${DATABASE_URL:?Set the PostgreSQL connection string}
       APP_ORIGIN: https://crm.element-edu.ru
       OPENROUTER_SECRET_ENCRYPTION_KEY: ${OPENROUTER_SECRET_ENCRYPTION_KEY:?Set a 64-digit hex secret}
       OPENROUTER_TEST_MODEL: ${OPENROUTER_TEST_MODEL:-openrouter/auto}
