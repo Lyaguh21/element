@@ -15,7 +15,8 @@ export async function usedTokens(
   return (_sum.promptTokens ?? 0) + (_sum.completionTokens ?? 0);
 }
 
-export const monthlyBudget = (plan: string) => plan === "PRO" ? 10_000_000 : 3_000_000;
+export const monthlyBudget = (plan: string) =>
+  plan === "PRO" ? 10_000_000 : 3_000_000;
 export function budgetPeriod() {
   const now = new Date();
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
@@ -36,18 +37,39 @@ export async function metered<
   operation: string,
   request: () => Promise<T>,
 ) {
-  const cabinet = await db.cabinet.findUniqueOrThrow({where:{id:cabinetId},select:{openRouterSecret:true}});
-  if (cabinet.openRouterSecret) return personalOpenRouter.run(openOpenRouterKey(cabinet.openRouterSecret, cabinetId), request);
+  const cabinet = await db.cabinet.findUniqueOrThrow({
+    where: { id: cabinetId },
+    select: { openRouterSecret: true },
+  });
+  if (cabinet.openRouterSecret)
+    return personalOpenRouter.run(
+      openOpenRouterKey(cabinet.openRouterSecret, cabinetId),
+      request,
+    );
   // Reserve before contacting the provider so simultaneous calls cannot spend the same request.
   const { id } = await db.$transaction(async (tx) => {
     const [cabinet] = await tx.$queryRaw<
-      { plan: string }[]
-    >`SELECT "plan" FROM "Cabinet" WHERE id = ${cabinetId}::uuid FOR UPDATE`;
+      { plan: string; aiLimit: number | null }[]
+    >`SELECT "plan", "aiLimit" FROM "Cabinet" WHERE id = ${cabinetId}::uuid FOR UPDATE`;
     {
+      if (
+        cabinet.aiLimit !== null &&
+        (await usedTokens(tx, cabinetId)) >= cabinet.aiLimit
+      )
+        throw new HttpException("Дополнительный лимит токенов исчерпан", 429);
       const current = { cabinetId, createdAt: { gte: budgetPeriod() } };
-      const totals = await tx.aiUsage.aggregate({where:current,_sum:{costMicros:true}});
-      const missing = await tx.aiUsage.count({where:{...current,operation:"COST_UNKNOWN"}});
-      if (missing) throw new HttpException("OpenRouter не сообщил стоимость запроса. Используйте собственный ключ или обратитесь в поддержку.", 503);
+      const totals = await tx.aiUsage.aggregate({
+        where: current,
+        _sum: { costMicros: true },
+      });
+      const missing = await tx.aiUsage.count({
+        where: { ...current, operation: "COST_UNKNOWN" },
+      });
+      if (missing)
+        throw new HttpException(
+          "OpenRouter не сообщил стоимость запроса. Используйте собственный ключ или обратитесь в поддержку.",
+          503,
+        );
       const pending = await tx.aiUsage.findFirst({
         where: {
           cabinetId,
@@ -61,10 +83,7 @@ export async function metered<
           429,
         );
       if ((totals._sum.costMicros ?? 0) >= monthlyBudget(cabinet.plan))
-        throw new HttpException(
-          "Месячный бюджет ЭлементAI исчерпан",
-          429,
-        );
+        throw new HttpException("Месячный бюджет ЭлементAI исчерпан", 429);
     }
     return tx.aiUsage.create({ data: { cabinetId, operation: "PENDING" } });
   });
@@ -74,7 +93,10 @@ export async function metered<
   });
   const completionTokens = result.usage?.completion_tokens ?? 0;
   const cost = result.usage?.cost;
-  const costMicros = typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? Math.min(2_147_483_647, Math.ceil(cost * 1_000_000)) : null;
+  const costMicros =
+    typeof cost === "number" && Number.isFinite(cost) && cost >= 0
+      ? Math.min(2_147_483_647, Math.ceil(cost * 1_000_000))
+      : null;
   await db.aiUsage.update({
     where: { id },
     data: {

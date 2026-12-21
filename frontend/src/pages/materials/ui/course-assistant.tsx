@@ -1,4 +1,8 @@
-import { OpenRouterSettings, aiUsageKey, fetchAiUsage } from "@/shared/ui/openrouter-settings";
+import {
+  OpenRouterSettings,
+  aiUsageKey,
+  fetchAiUsage,
+} from "@/shared/ui/openrouter-settings";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useNavigate } from "react-router";
@@ -274,7 +278,9 @@ export function CourseAssistant({
             <Text size="xs" c={exhausted ? "red" : "dimmed"}>
               {usage.data ? (
                 <>
-                  {usage.data.personal ? "Свой ключ OpenRouter" : `Бюджет месяца · ${usage.data.used.toFixed(2)}` } /{" "}
+                  {usage.data.personal
+                    ? "Свой ключ OpenRouter"
+                    : `Бюджет месяца · ${usage.data.used.toFixed(2)} / `}
                   {usage.data.personal ? null : usage.data.limit === null ? (
                     <IconInfinity
                       size={16}
@@ -298,8 +304,19 @@ export function CourseAssistant({
       closeButtonProps={{ "aria-label": "Закрыть ИИ-агента" }}
     >
       <Stack gap={16} h="100%">
-        <Button variant="subtle" size="compact-sm" w="fit-content" onClick={() => setKeySettings(!keySettings)}>Свой ключ OpenRouter · вне бюджета подписки</Button>
-        {keySettings && <Paper p="sm" withBorder><OpenRouterSettings /></Paper>}
+        <Button
+          variant="subtle"
+          size="compact-sm"
+          w="fit-content"
+          onClick={() => setKeySettings(!keySettings)}
+        >
+          Свой ключ OpenRouter · вне бюджета подписки
+        </Button>
+        {keySettings && (
+          <Paper p="sm" withBorder>
+            <OpenRouterSettings />
+          </Paper>
+        )}
         <ScrollArea
           flex={1}
           mih={0}

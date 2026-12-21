@@ -46,7 +46,6 @@ import {
   type Entry,
 } from "./archive-plan.js";
 import { metered } from "./ai-limit.js";
-import { ForbiddenException } from "@nestjs/common";
 @Injectable()
 export class CoursesService {
   constructor(
@@ -326,9 +325,6 @@ export class CoursesService {
     };
   }
   async suggest(cabinetId: string, entries: Entry[], archive?: Buffer) {
-    const cabinet = await this.db.cabinet.findUniqueOrThrow({
-      where: { id: cabinetId },
-    });
     const result: Entry[] = [];
     const files = archive ? (await this.readArchive(archive)).files : undefined;
     const size = files ? 6 : 35;

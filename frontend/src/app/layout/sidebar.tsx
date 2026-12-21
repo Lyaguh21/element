@@ -252,7 +252,11 @@ export function Sidebar({
                 </Button>
               </Group>
             </Paper>
-            {role === "TUTOR" && <Paper className={styles.settingsSection}><OpenRouterSettings /></Paper>}
+            {role === "TUTOR" && (
+              <Paper className={styles.settingsSection}>
+                <OpenRouterSettings />
+              </Paper>
+            )}
             <LegalLinks inCabinet />
           </Stack>
         </Modal>

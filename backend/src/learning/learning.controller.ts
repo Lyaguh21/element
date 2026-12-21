@@ -54,10 +54,18 @@ export class LearningController {
   async usage(@Req() request: Request) {
     const cabinetId = await this.tutor(request);
     const { plan, openRouterSecret } = await this.db.cabinet.findUniqueOrThrow({
-      where: { id: cabinetId }, select: { plan: true, openRouterSecret: true },
+      where: { id: cabinetId },
+      select: { plan: true, openRouterSecret: true },
     });
-    const { _sum } = await this.db.aiUsage.aggregate({where:{cabinetId,createdAt:{gte:budgetPeriod()}},_sum:{costMicros:true}});
-    return { used: (_sum.costMicros ?? 0)/1e6, limit: openRouterSecret ? null : monthlyBudget(plan)/1e6, personal: !!openRouterSecret };
+    const { _sum } = await this.db.aiUsage.aggregate({
+      where: { cabinetId, createdAt: { gte: budgetPeriod() } },
+      _sum: { costMicros: true },
+    });
+    return {
+      used: (_sum.costMicros ?? 0) / 1e6,
+      limit: openRouterSecret ? null : monthlyBudget(plan) / 1e6,
+      personal: !!openRouterSecret,
+    };
   }
 
   @Post("ai/key")
@@ -67,7 +75,12 @@ export class LearningController {
     const key = field(body, "key", 0, 128);
     if (key && !/^sk-or-v1-[a-f0-9]{64}$/i.test(key))
       throw new BadRequestException("Проверьте формат ключа OpenRouter");
-    await this.db.cabinet.update({where:{id:cabinetId},data:{openRouterSecret:key ? sealOpenRouterKey(key, cabinetId) : null}});
+    await this.db.cabinet.update({
+      where: { id: cabinetId },
+      data: {
+        openRouterSecret: key ? sealOpenRouterKey(key, cabinetId) : null,
+      },
+    });
     return { personal: !!key };
   }
 

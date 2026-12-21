@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
   BadRequestException,
-  ForbiddenException,
   UnprocessableEntityException,
 } from "@nestjs/common";
 import type { Database } from "../database.js";
