@@ -14,7 +14,6 @@ services:
       APP_ORIGIN: https://crm.element-edu.ru
       OPENROUTER_SECRET_ENCRYPTION_KEY: ${OPENROUTER_SECRET_ENCRYPTION_KEY:?Set a 64-digit hex secret}
       OPENROUTER_TEST_MODEL: ${OPENROUTER_TEST_MODEL:-openrouter/auto}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       DOCUMENT_URL: http://documents:9071
     networks: [application, dokploy-network]
   crm:
