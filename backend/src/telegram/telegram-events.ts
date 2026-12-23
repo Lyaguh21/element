@@ -11,6 +11,32 @@ export const telegramText = {
 
 export type TelegramKind = keyof typeof telegramText;
 
+export const telegramPresentation = {
+  ASSIGNED: ["Новая работа", "Открыть работу"],
+  SUBMITTED: ["Работа сдана", "Перейти к проверке"],
+  REVIEWED: ["Работа проверена", "Посмотреть результат"],
+  BUG_REPORT: ["Новое обращение в поддержку", "Открыть обращения"],
+  PAYMENT: ["Обновление оплаты", "Открыть финансы"],
+  REMINDER: ["Скоро занятие", "Открыть занятие"],
+} as const satisfies Record<TelegramKind, readonly [string, string]>;
+
+export function telegramMessage(title: string, lines: string[]) {
+  const escape = (text: string) => text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+  return [`<b>${escape(title)}</b>`, "", ...lines.map(escape)].join("\n");
+}
+
+export function telegramDate(date: Date, offset: number, dateOnly = false) {
+  return new Intl.DateTimeFormat("ru-RU", {
+    ...(dateOnly ? { weekday: "long", day: "numeric", month: "long" } : {
+      hour: "2-digit", minute: "2-digit",
+    }),
+    timeZone: "UTC",
+  }).format(new Date(date.getTime() + offset * 60_000));
+}
+
 export const telegramPreference = {
   ASSIGNED: "notifyWork",
   SUBMITTED: "notifyWork",

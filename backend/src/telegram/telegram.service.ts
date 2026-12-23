@@ -13,7 +13,10 @@ import { Database } from "../database.js";
 import { Prisma } from "../generated/prisma/client.js";
 import type { Account } from "../generated/prisma/client.js";
 import {
+  telegramDate,
+  telegramMessage,
   telegramPreference,
+  telegramPresentation,
   telegramRoleScope,
   telegramText,
 } from "./telegram-events.js";
@@ -242,7 +245,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
             where: { accountId: record.accountId, sentAt: null },
           }),
         ]);
-      await this.send(chatId, "Уведомления отключены.");
+      await this.send(chatId, "Уведомления отключены.", "Открыть кабинет", "/login");
       return;
     }
     const token = /^\/start(?:@[a-z_\d]+)? ([A-Za-z0-9_-]{43})$/iu.exec(
@@ -276,6 +279,8 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
       changed.count
         ? "Вернитесь в кабинет «Элемент» и подтвердите привязку."
         : "Ссылка устарела. Запросите новую в кабинете.",
+      "Открыть кабинет",
+      "/login",
     );
   }
 
@@ -318,13 +323,11 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
                   occurrence.date.toISOString(),
                 kind: "REMINDER",
                 path:
-                  account.role === "TUTOR"
-                    ? "/schedule?" +
-                      new URLSearchParams({
-                        item: occurrence.key,
-                        date: occurrence.date.toISOString(),
-                      })
-                    : "/student/schedule",
+                  (account.role === "TUTOR" ? "/schedule" : "/student/schedule") +
+                  "?" + new URLSearchParams({
+                    item: occurrence.key,
+                    date: occurrence.date.toISOString(),
+                  }),
               })),
               skipDuplicates: true,
             });
@@ -344,6 +347,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
         id: string;
         accountId: string;
         kind: keyof typeof telegramText;
+        eventKey: string;
         path: string;
         createdAt: Date;
       }[]
@@ -355,7 +359,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
         WHERE "sentAt" IS NULL AND "availableAt" <= ${now} AND attempts < 6
         ORDER BY "availableAt" LIMIT 20 FOR UPDATE SKIP LOCKED
       )
-      RETURNING id, "accountId", kind, path, "createdAt"
+      RETURNING id, "accountId", kind, "eventKey", path, "createdAt"
     `;
     for (const item of claimed) {
       const link = await this.db.telegramLink.findFirst({
@@ -369,7 +373,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
             ...telegramRoleScope(item.kind),
           },
         },
-        select: { chatId: true },
+        select: { chatId: true, account: true },
       });
       if (
         link?.chatId &&
@@ -379,9 +383,11 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
           Date.now() - item.createdAt.getTime() > 3 * minute
         )
       ) {
-        const message = telegramText[item.kind];
-        const address = new URL(item.path, process.env.APP_ORIGIN).href;
-        if (!(await this.send(link.chatId, message + "\n" + address))) continue;
+        const message = await this.noticeText(item.kind, item.eventKey, link.account);
+        const [title, button] = telegramPresentation[item.kind];
+        if (message && !(await this.send(
+          link.chatId, telegramMessage(title, message), button, item.path,
+        ))) continue;
       }
       await this.db.telegramNotice.updateMany({
         where: { id: item.id, sentAt: null },
@@ -390,8 +396,86 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async send(chatId: string, text: string) {
+  private async noticeText(kind: keyof typeof telegramText, eventKey: string, account: Account) {
+    if (kind === "REMINDER") {
+      const [, id, original, start] = eventKey.split("@");
+      const date = new Date(start ?? "");
+      if (!account.cabinetId || !Number.isFinite(date.getTime()) || date.getTime() <= Date.now())
+        return null;
+      const cabinetId = account.cabinetId;
+      const occurrences = await this.calendar.list(account, date, new Date(date.getTime() + 1));
+      const occurrence = occurrences.find(({ key }) => key === `${id}@${original}`);
+      if (!occurrence) return null;
+      const { lesson } = occurrence;
+      const group = lesson.kind === "group" && lesson.recipient
+        ? await this.db.studyGroup.findFirst({
+            where: { id: lesson.recipient, cabinetId },
+            select: { name: true, subject: true, course: true },
+          })
+        : null;
+      const people = account.role === "STUDENT"
+        ? (await this.db.account.findMany({
+            where: { cabinetId, role: "TUTOR", enabled: true },
+            orderBy: { name: "asc" },
+            select: { name: true },
+          })).map(({ name }) => name)
+        : lesson.kind === "student" && lesson.recipient
+          ? (await this.db.account.findMany({
+              where: { id: lesson.recipient, cabinetId, role: "STUDENT" },
+              select: { name: true },
+            })).map(({ name }) => name)
+          : [];
+      const offset = account.utcOffsetMinutes;
+      const end = new Date(date.getTime() + lesson.duration * minute);
+      const sign = offset < 0 ? "−" : "+";
+      const offsetHours = String(Math.floor(Math.abs(offset) / 60)).padStart(2, "0");
+      const offsetMinutes = String(Math.abs(offset) % 60).padStart(2, "0");
+      return [
+        `Тема: ${lesson.title}`,
+        `Дата: ${telegramDate(date, offset, true)}`,
+        `Время: ${telegramDate(date, offset)}–${telegramDate(end, offset)} (UTC${sign}${offsetHours}:${offsetMinutes})`,
+        `Длительность: ${lesson.duration} мин`,
+        ...(lesson.kind === "student" ? ["Формат: индивидуальное занятие"] : []),
+        ...(lesson.kind === "group" ? ["Формат: групповое занятие"] : []),
+        ...(group ? [`Группа: ${group.name}`, `Предмет: ${group.subject}`, `Курс: ${group.course}`] : []),
+        ...(people.length ? [`${account.role === "STUDENT" ? "Репетитор" : "Ученик"}: ${people.join(", ")}`] : []),
+      ];
+    }
+    if ((kind === "ASSIGNED" || kind === "SUBMITTED" || kind === "REVIEWED") && account.cabinetId) {
+      const id = eventKey.split("@")[1];
+      if (id && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) {
+        const delivery = await this.db.workDelivery.findFirst({
+          where: {
+            id,
+            cabinetId: account.cabinetId,
+            ...(account.role === "STUDENT" ? { studentId: account.id } : {}),
+          },
+          select: {
+            assignment: { select: { title: true, courseTitle: true, purpose: true } },
+            student: { select: { account: { select: { name: true } } } },
+          },
+        });
+        if (delivery) {
+          const { assignment, student } = delivery;
+          return [
+            kind === "ASSIGNED" && assignment.purpose === "CORRECTION"
+              ? "Вам назначили работу над ошибками."
+              : telegramText[kind],
+            `Работа: ${assignment.title}`,
+            ...(assignment.courseTitle ? [`Курс: ${assignment.courseTitle}`] : []),
+            ...(kind === "SUBMITTED" ? [`Ученик: ${student.account.name}`] : []),
+          ];
+        }
+      }
+    }
+    return [telegramText[kind]];
+  }
+
+  private async send(chatId: string, text: string, button: string, path: string) {
     try {
+      const origin = new URL(process.env.APP_ORIGIN ?? "");
+      const address = new URL(path, origin);
+      if (address.origin !== origin.origin) return false;
       const result = await fetch(
         "https://api.telegram.org/bot" +
           process.env.TELEGRAM_BOT_TOKEN +
@@ -403,6 +487,8 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
           body: JSON.stringify({
             chat_id: chatId,
             text,
+            parse_mode: "HTML",
+            reply_markup: { inline_keyboard: [[{ text: button, url: address.href }]] },
             link_preview_options: { is_disabled: true },
           }),
         },
