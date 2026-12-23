@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Post,
@@ -77,7 +78,15 @@ export class DirectoryController {
     );
   }
 
+  @Get("students/:id/credentials")
+  @Header("Cache-Control", "no-store")
+  @Throttle({ default: { limit: 16, ttl: 60_000 } })
+  async access(@Req() request: Request, @Param("id", ParseUUIDPipe) id: string) {
+    return this.directory.getAccess(await this.cabinet(request), id);
+  }
+
   @Post("students/:id/credentials")
+  @Header("Cache-Control", "no-store")
   @Throttle({ default: { limit: 8, ttl: 60_000 } })
   async reset(
     @Req() request: Request,

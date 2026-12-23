@@ -44,7 +44,7 @@ export type StudyGroup = {
 export type TemporaryAccess = {
   role: "STUDENT" | "PARENT";
   login: string;
-  temporaryPassword: string;
+  temporaryPassword: string | null;
 };
 
 const directoryQuery = queryOptions({
@@ -111,6 +111,10 @@ export function useStudentDirectory() {
       }),
     onSuccess: refresh,
   });
+  const viewAccess = useMutation({
+    mutationFn: (id: string) =>
+      api<TemporaryAccess[]>(`directory/students/${id}/credentials`),
+  });
 
   return {
     query,
@@ -119,6 +123,7 @@ export function useStudentDirectory() {
     archive,
     remove,
     resetAccess,
+    viewAccess,
     students: query.data?.students ?? [],
     groups: query.data?.groups ?? [],
   };

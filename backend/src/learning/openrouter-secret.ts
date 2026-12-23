@@ -11,10 +11,10 @@ function encryptionKey() {
     );
   return Buffer.from(value, "hex");
 }
-export function sealOpenRouterKey(key: string, cabinetId: string) {
+export function sealOpenRouterKey(key: string, cabinetId: string, purpose = "openrouter") {
   const nonce = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", encryptionKey(), nonce);
-  cipher.setAAD(Buffer.from("openrouter:v1:" + cabinetId));
+  cipher.setAAD(Buffer.from(purpose + ":v1:" + cabinetId));
   const encrypted = Buffer.concat([cipher.update(key, "utf8"), cipher.final()]);
   return [
     "v1",
@@ -23,7 +23,7 @@ export function sealOpenRouterKey(key: string, cabinetId: string) {
     encrypted.toString("base64"),
   ].join(".");
 }
-export function openOpenRouterKey(sealed: string, cabinetId: string) {
+export function openOpenRouterKey(sealed: string, cabinetId: string, purpose = "openrouter") {
   const key = encryptionKey();
   try {
     const [version, nonce, tag, encrypted] = sealed.split(".");
@@ -34,7 +34,7 @@ export function openOpenRouterKey(sealed: string, cabinetId: string) {
       Buffer.from(nonce, "base64"),
       { authTagLength: 16 },
     );
-    cipher.setAAD(Buffer.from("openrouter:v1:" + cabinetId));
+    cipher.setAAD(Buffer.from(purpose + ":v1:" + cabinetId));
     cipher.setAuthTag(Buffer.from(tag, "base64"));
     return Buffer.concat([
       cipher.update(Buffer.from(encrypted, "base64")),

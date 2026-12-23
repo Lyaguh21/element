@@ -131,6 +131,7 @@ export class AuthService {
         data: {
           passwordHash,
           mustChangePassword: false,
+          temporaryPasswordCiphertext: null,
           credentialVersion: { increment: 1 },
         },
       });

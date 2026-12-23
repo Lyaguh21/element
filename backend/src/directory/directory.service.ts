@@ -8,6 +8,7 @@ import { randomBytes } from "node:crypto";
 import { hashPassword, newSecret } from "../auth/credentials.js";
 import { Database } from "../database.js";
 import { Prisma } from "../generated/prisma/client.js";
+import { openOpenRouterKey, sealOpenRouterKey } from "../learning/openrouter-secret.js";
 import type { groupInput, studentInput } from "./directory-input.js";
 
 const accountInfo = {
@@ -97,14 +98,18 @@ async function createAccount(
   cabinetId: string,
   role: "STUDENT" | "PARENT",
   name: string,
-  passwordHash: string,
+  secret: Awaited<ReturnType<typeof temporaryAccess>>,
   requested = "",
 ) {
   const login =
     requested || `${role.toLowerCase()}-${randomBytes(8).toString("hex")}`;
   try {
     return await tx.account.create({
-      data: { cabinetId, role, name, login, passwordHash },
+      data: {
+        cabinetId, role, name, login,
+        passwordHash: secret.passwordHash,
+        temporaryPasswordCiphertext: sealOpenRouterKey(secret.temporaryPassword, cabinetId + ":" + login, "temporary-access"),
+      },
       select: accountInfo,
     });
   } catch (error) {
@@ -155,7 +160,7 @@ export class DirectoryService {
         cabinetId,
         "STUDENT",
         name,
-        studentSecret.passwordHash,
+        studentSecret,
         login,
       );
       const guardian = parentSecret
@@ -164,7 +169,7 @@ export class DirectoryService {
             cabinetId,
             "PARENT",
             parent,
-            parentSecret.passwordHash,
+            parentSecret,
           )
         : undefined;
       const created = await tx.studentProfile.create({
@@ -246,7 +251,7 @@ export class DirectoryService {
             cabinetId,
             "PARENT",
             parent,
-            secret.passwordHash,
+            secret,
           )
         : null;
       await tx.account.update({
@@ -258,7 +263,7 @@ export class DirectoryService {
           where: { id_cabinetId: { id: current.parentAccountId, cabinetId } },
           data: parent
             ? { name: parent }
-            : { enabled: false, credentialVersion: { increment: 1 } },
+            : { enabled: false, temporaryPasswordCiphertext: null, credentialVersion: { increment: 1 } },
         });
         if (!parent)
           await tx.session.deleteMany({
@@ -352,9 +357,31 @@ export class DirectoryService {
     });
   }
 
+  async getAccess(cabinetId: string, id: string) {
+    const select = {
+      login: true, role: true, enabled: true, mustChangePassword: true,
+      temporaryPasswordCiphertext: true,
+    } as const;
+    const student = await this.db.studentProfile.findFirst({
+      where: { id, cabinetId, archived: false, deletedAt: null },
+      select: { account: { select }, parentAccount: { select } },
+    });
+    if (!student) throw new NotFoundException("Ученик не найден");
+    return [student.account, student.parentAccount].flatMap((account) => {
+      if (!account?.enabled) return [];
+      return [{
+        role: account.role,
+        login: account.login,
+        temporaryPassword: account.mustChangePassword && account.temporaryPasswordCiphertext
+          ? openOpenRouterKey(account.temporaryPasswordCiphertext, cabinetId + ":" + account.login, "temporary-access")
+          : null,
+      }];
+    });
+  }
+
   async resetAccess(cabinetId: string, id: string, role: "STUDENT" | "PARENT") {
     const student = await this.db.studentProfile.findFirst({
-      where: { id, cabinetId },
+      where: { id, cabinetId, deletedAt: null },
       select: { parentAccountId: true, archived: true },
     });
     const accountId =
@@ -364,21 +391,24 @@ export class DirectoryService {
       throw new ConflictException("Сначала восстановите ученика из архива");
     const secret = await temporaryAccess();
     return this.db.$transaction(async (tx) => {
-      const accounts = await tx.account.updateManyAndReturn({
-        where: { id: accountId, cabinetId, role, enabled: true },
+      const where = { id: accountId, cabinetId, role, enabled: true };
+      const account = await tx.account.findFirst({ where, select: { login: true } });
+      if (!account) throw new ConflictException("Учётная запись недоступна");
+      const changed = await tx.account.updateMany({
+        where: { ...where, login: account.login },
         data: {
           passwordHash: secret.passwordHash,
+          temporaryPasswordCiphertext: sealOpenRouterKey(secret.temporaryPassword, cabinetId + ":" + account.login, "temporary-access"),
           mustChangePassword: true,
           credentialVersion: { increment: 1 },
         },
-        select: { login: true },
       });
-      if (!accounts.length)
+      if (!changed.count)
         throw new ConflictException("Учётная запись недоступна");
       await tx.session.deleteMany({ where: { accountId } });
       return {
         role,
-        login: accounts[0].login,
+        login: account.login,
         temporaryPassword: secret.temporaryPassword,
       };
     });

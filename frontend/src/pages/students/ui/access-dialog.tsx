@@ -37,8 +37,7 @@ export function AccessDialog({
     >
       <Stack gap={16}>
         <Text size="sm" c="dimmed">
-          Передайте данные пользователю. Временный пароль показывается один раз
-          и меняется при первом входе.
+          Временный пароль доступен до смены при первом входе.
         </Text>
         {entries.map(({ role, login, temporaryPassword }) => (
           <Paper key={role} bg="var(--element-secondary)" p={14}>
@@ -54,7 +53,9 @@ export function AccessDialog({
                   onClick={async () => {
                     try {
                       await navigator.clipboard.writeText(
-                        `Логин: ${login}\nВременный пароль: ${temporaryPassword}`,
+                        temporaryPassword
+                          ? `Логин: ${login}\nВременный пароль: ${temporaryPassword}`
+                          : `Логин: ${login}`,
                       );
                       setNotice("Данные скопированы");
                     } catch {
@@ -66,11 +67,11 @@ export function AccessDialog({
                 </Button>
               </Group>
               <TextInput label="Логин" value={login} readOnly />
-              <TextInput
+              {temporaryPassword ? <TextInput
                 label="Временный пароль"
                 value={temporaryPassword}
                 readOnly
-              />
+              /> : <Text size="sm" c="dimmed">Если нужен временный пароль, выдайте новый в настройках доступа.</Text>}
             </Stack>
           </Paper>
         ))}

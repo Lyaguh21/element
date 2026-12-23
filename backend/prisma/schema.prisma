@@ -42,6 +42,7 @@ model Account {
   id                 String    @id @default(uuid()) @db.Uuid
   login              String    @unique @db.VarChar(64)
   passwordHash       String    @db.VarChar(128)
+    temporaryPasswordCiphertext String?
   name               String    @db.VarChar(120)
   role               Role
   mustChangePassword Boolean   @default(true)

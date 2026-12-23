@@ -1006,30 +1006,48 @@ export function StudentsPage() {
         <Modal
           opened
           centered
-          title="Обновление доступа"
+          title="Доступ к кабинету"
           onClose={() => {
-            if (!state.resetAccess.isPending) {
+            if (!state.resetAccess.isPending && !state.viewAccess.isPending) {
               setAccessOpen(false);
               state.resetAccess.reset();
+              state.viewAccess.reset();
             }
           }}
         >
           <Stack gap={12}>
             <Text size="sm" c="dimmed">
-              Выберите, для кого создать новый временный пароль.
+              Посмотрите данные для входа или выдайте новый временный пароль.
             </Text>
             {state.resetAccess.error && (
               <Alert color="red" role="alert">
                 {state.resetAccess.error.message}
               </Alert>
             )}
+            {state.viewAccess.error && (
+              <Alert color="red" role="alert">{state.viewAccess.error.message}</Alert>
+            )}
+            <Button
+              loading={state.viewAccess.isPending}
+              disabled={state.resetAccess.isPending}
+              onClick={() => state.viewAccess.mutate(student.id, {
+                onSuccess: (access) => {
+                  if (!access.length) return;
+                  setAccessOpen(false);
+                  setCredentials(access);
+                  state.viewAccess.reset();
+                },
+              })}
+            >
+              Посмотреть данные для входа
+            </Button>
             {(["STUDENT", "PARENT"] as const)
               .filter((role) => role === "STUDENT" || student.parentLogin)
               .map((role) => (
                 <Button
                   key={role}
                   variant="light"
-                  disabled={state.resetAccess.isPending}
+                  disabled={state.resetAccess.isPending || state.viewAccess.isPending}
                   onClick={() =>
                     state.resetAccess.mutate(
                       { id: student.id, role },
