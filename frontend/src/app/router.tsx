@@ -3,8 +3,11 @@ import { DashboardPage } from "@/pages/dashboard";
 import { SectionPage } from "@/pages/section";
 import { CabinetLayout } from "./layout/cabinet-layout";
 import { RequireSession } from "./routing/require-session";
+import { ApplicationError } from "./routing/application-error";
 
-export const router = createBrowserRouter([
+export const router = createBrowserRouter([{
+  errorElement: <ApplicationError />,
+  children: [
   {
     path: "/login",
     lazy: async () => ({
@@ -214,4 +217,5 @@ export const router = createBrowserRouter([
       },
     ],
   },
-]);
+  ],
+}]);
