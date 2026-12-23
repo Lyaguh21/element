@@ -8,6 +8,7 @@ export default function nextConfig(phase) {
 
   return {
     output: "export",
+    transpilePackages: ["@element/cookie-notice"],
     basePath,
     env: {
       NEXT_PUBLIC_BASE_PATH: basePath,

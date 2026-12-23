@@ -1,10 +1,11 @@
 FROM node:22-bookworm-slim AS build
 
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY shared/cookie-notice/ /shared/cookie-notice/
+COPY landing/package.json landing/package-lock.json landing/.npmrc ./
 RUN npm ci
 
-COPY . .
+COPY landing/ ./
 ARG NEXT_PUBLIC_BASE_PATH=/element
 ARG ELEMENT_OPERATOR_NAME
 ARG ELEMENT_OPERATOR_INN

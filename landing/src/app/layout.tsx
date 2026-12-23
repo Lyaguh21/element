@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { CookieNotice } from "@element/cookie-notice";
 import { asset } from "../assets";
 import "../styles.css";
 
@@ -28,6 +29,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           </style>
         </noscript>
         {children}
+        <CookieNotice policyHref={`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/legal#cookies`} />
       </body>
     </html>
   );

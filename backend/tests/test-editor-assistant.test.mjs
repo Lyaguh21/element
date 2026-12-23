@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { OpenRouter } from "../dist/learning/openrouter.js";
+import { AiStudio } from "../dist/learning/ai-studio.js";
 
 test("editor assistant returns drafts only for an edit response", async () => {
-  const assistant = new OpenRouter();
+  const assistant = new AiStudio();
   const question = {
     type: "single_choice",
     text: "Сколько будет 2 + 2?",

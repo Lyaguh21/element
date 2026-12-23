@@ -46,7 +46,8 @@ services:
 
   landing-build:
     build:
-      context: ./landing
+      context: .
+      dockerfile: landing/Dockerfile
       args:
         NEXT_PUBLIC_BASE_PATH: ${NEXT_PUBLIC_BASE_PATH-/element}
         ELEMENT_OPERATOR_NAME: ${ELEMENT_OPERATOR_NAME-}

@@ -115,6 +115,19 @@
   min-height: 0;
 }
 
+.emptyChat {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.emptyChatContent {
+  max-width: 290px;
+  margin: auto;
+  padding: 12px;
+}
+
 .coursePage {
   min-height: calc(100dvh - 40px);
 }

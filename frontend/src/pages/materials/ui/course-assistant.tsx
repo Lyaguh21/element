@@ -1,8 +1,4 @@
-import {
-  OpenRouterSettings,
-  aiUsageKey,
-  fetchAiUsage,
-} from "@/shared/ui/openrouter-settings";
+import { aiUsageKey, fetchAiUsage } from "@/shared/ui/ai-studio-settings";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useNavigate } from "react-router";
@@ -12,7 +8,6 @@ import { newTest, saveTest } from "../api/tests";
 import {
   Box,
   Loader,
-  Tooltip,
   Button,
   Checkbox,
   Popover,
@@ -22,6 +17,7 @@ import {
   Drawer,
   Group,
   Paper,
+  Progress,
   ScrollArea,
   Stack,
   Text,
@@ -38,7 +34,6 @@ import {
   IconSparkles,
   IconChevronDown,
   IconChevronRight,
-  IconInfinity,
   IconInfoCircle,
 } from "@tabler/icons-react";
 import styles from "./materials.module.css";
@@ -128,7 +123,6 @@ export function CourseAssistant({
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const viewport = useRef<HTMLDivElement>(null);
   const isEditor = apply !== undefined;
-  const [keySettings, setKeySettings] = useState(false);
   const usage = useQuery({
     queryKey: aiUsageKey,
     enabled: opened,
@@ -139,6 +133,14 @@ export function CourseAssistant({
     usage.data &&
     usage.data.limit !== null &&
     usage.data.used >= usage.data.limit;
+  const remaining = usage.data?.limit
+    ? Math.max(0, Math.min(100, (1 - usage.data.used / usage.data.limit) * 100))
+    : undefined;
+  const displayedRemaining = remaining === undefined ? undefined : Math.round(remaining);
+  const remainingText =
+    remaining !== undefined && remaining > 0 && remaining < 1
+      ? "меньше 1%"
+      : displayedRemaining === undefined ? undefined : displayedRemaining + "%";
 
   const ask = useMutation({
     onSettled: () => {
@@ -250,74 +252,79 @@ export function CourseAssistant({
           <ThemeIcon size={44} bg="black">
             <IconSparkles size={23} fill="white" color="white" />
           </ThemeIcon>
-          <Stack gap={0}>
-            <Group gap={4} wrap="nowrap">
-              <Text fw={600} fz={22}>
-                ЭлементAI
-              </Text>
-              <Tooltip
-                multiline
-                events={{ hover: true, focus: true, touch: true }}
-                w={275}
-                label={
-                  isEditor
-                    ? "ИИ может добавить, убрать или переписать вопросы, сократить тест и составить задания по выбранным материалам. Проверьте черновик перед применением."
-                    : "ИИ может объяснить тему по выбранным материалам, подготовить выжимку и предложить вопросы для нового теста."
-                }
-              >
-                <ActionIcon
-                  variant="subtle"
-                  c="dimmed"
-                  size="xs"
-                  aria-label="Что умеет ЭлементAI"
-                >
-                  <IconInfoCircle size={15} />
-                </ActionIcon>
-              </Tooltip>
-            </Group>
-            <Text size="xs" c={exhausted ? "red" : "dimmed"}>
-              {usage.data ? (
-                <>
-                  {usage.data.personal
-                    ? "Свой ключ OpenRouter"
-                    : `Бюджет месяца · ${usage.data.used.toFixed(2)} / `}
-                  {usage.data.personal ? null : usage.data.limit === null ? (
-                    <IconInfinity
-                      size={16}
-                      aria-label="Без ограничений"
-                      role="img"
-                      style={{ verticalAlign: "middle" }}
-                    />
-                  ) : (
-                    "$" + usage.data.limit
-                  )}
-                </>
-              ) : usage.error ? (
-                "Лимит недоступен"
-              ) : (
-                "Загрузка лимита…"
-              )}
+          <Stack gap={2}>
+            <Text fw={600} fz={22} lh={1.2}>
+              ЭлементAI
             </Text>
+            <Group gap={6} wrap="nowrap">
+              <Stack gap={3}>
+                <Text size="xs" c={exhausted ? "red.8" : "dimmed"} lh={1.2}>
+                  {usage.data?.personal
+                    ? "Лимит Элемента снят"
+                    : remainingText
+                      ? `Осталось ${remainingText}`
+                      : usage.isError ? "Лимит недоступен" : "Загрузка лимита…"}
+                </Text>
+                {displayedRemaining !== undefined && (
+                  <Progress
+                    value={displayedRemaining}
+                    size={4}
+                    color="dark"
+                    aria-label="Остаток месячного лимита ЭлементAI"
+                    aria-valuetext={remainingText}
+                  />
+                )}
+              </Stack>
+              <Popover width={250} position="bottom-start" withArrow shadow="md">
+                <Popover.Target>
+                  <ActionIcon
+                    variant="subtle"
+                    c="dimmed"
+                    size="sm"
+                    aria-label="Как снять лимит ЭлементAI"
+                  >
+                    <IconInfoCircle size={16} />
+                  </ActionIcon>
+                </Popover.Target>
+                <Popover.Dropdown>
+                  <Text size="sm">
+                    Подключите свой ключ Yandex AI Studio в настройках профиля,
+                    чтобы снять лимит Элемента. Для своего ключа действуют
+                    квоты и тарифы Яндекса.
+                  </Text>
+                </Popover.Dropdown>
+              </Popover>
+            </Group>
           </Stack>
         </Group>
       }
       closeButtonProps={{ "aria-label": "Закрыть ИИ-агента" }}
     >
       <Stack gap={16} h="100%">
-        <Button
-          variant="subtle"
-          size="compact-sm"
-          w="fit-content"
-          onClick={() => setKeySettings(!keySettings)}
-        >
-          Свой ключ OpenRouter · вне бюджета подписки
-        </Button>
-        {keySettings && (
-          <Paper p="sm" withBorder>
-            <OpenRouterSettings />
-          </Paper>
+        {messages.length === 0 && (
+          <Box className={styles.emptyChat}>
+            <Stack
+              className={styles.emptyChatContent}
+              align="center"
+              gap="sm"
+              ta="center"
+            >
+              <ThemeIcon size={64} radius="lg" variant="light" color="dark">
+                <IconSparkles size={30} aria-hidden="true" />
+              </ThemeIcon>
+              <Text fw={600} size="lg">
+                {isEditor ? "Что изменить в тесте?" : "Чем помочь с курсом?"}
+              </Text>
+              <Text size="sm" c="dimmed">
+                {isEditor
+                  ? "Попросите добавить или переписать вопросы, сократить тест или составить задания по материалам."
+                  : "Попросите объяснить тему, сделать выжимку из материалов или подготовить вопросы для теста."}
+              </Text>
+            </Stack>
+          </Box>
         )}
         <ScrollArea
+          display={messages.length ? undefined : "none"}
           flex={1}
           mih={0}
           type="auto"

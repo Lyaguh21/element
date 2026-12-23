@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { planArchive, answerFor } from "../dist/learning/archive-plan.js";
 import { keyedTest, applyKey } from "../dist/learning/keyed-test.js";
-import { OpenRouter } from "../dist/learning/openrouter.js";
+import { AiStudio } from "../dist/learning/ai-studio.js";
 import { zip } from "./zip-helper.mjs";
 
 test("presentation is a material and an answer file stays hidden", async () => {
@@ -86,7 +86,7 @@ test("parse options by letter and preserve nested answers and associated images"
 });
 
 test("validation reports one-based question number and reason", async () => {
-  const ai = new OpenRouter();
+  const ai = new AiStudio();
   ai.complete = async () => ({
     choices: [
       {
@@ -109,12 +109,23 @@ test("validation reports one-based question number and reason", async () => {
 });
 
 function completion(questions) {
-  const ai = new OpenRouter();
+  const ai = new AiStudio();
   ai.complete = async () => ({
     choices: [{ message: { content: JSON.stringify({ questions }) } }],
   });
   return ai;
 }
+
+test("a numbered PDF key cannot move another task's answer into a question", async () => {
+  const task = { number: 1, text: "Задание 1. Назовите вещество" };
+  const other = { number: 2, text: "Задание 2. Назовите продукт" };
+  const ai = completion([
+    { sourceTask: 1, sourcePage: 1, text: task.text, type: "file_answer", keyAnswer: "", reference: "Не найден", figure: [] },
+    { sourceTask: 2, sourcePage: 1, text: other.text, type: "file_answer", keyAnswer: "Этан", reference: "Этан", figure: [] },
+  ]);
+  const result = await ai.importPages(["page"], [], [], "Ответы\n1. \nЭтан\n2. \nПропан", [task, other]);
+  assert.deepEqual(result.draft.questions.map((q) => q.reference), ["Этан", "Пропан"]);
+});
 
 test("unrecognized, missing and malformed tasks keep original conditions, figures and manual review", async () => {
   const tasks = [1, 2, 3].map((number) => ({

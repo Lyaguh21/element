@@ -1,0 +1,62 @@
+.notice {
+  position: fixed;
+  z-index: 20;
+  inset-inline-end: max(16px, env(safe-area-inset-right));
+  inset-block-end: max(16px, env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  width: min(390px, calc(100% - 32px));
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid #d7ded3;
+  border-radius: 20px;
+  background: #fff;
+  color: #151813;
+  box-shadow: 0 8px 26px rgb(21 24 19 / 12%);
+}
+
+.notice[data-cabinet] {
+  inset-block-end: calc(40px + env(safe-area-inset-bottom));
+}
+
+.notice h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.notice p {
+  margin: 0;
+  color: #515c53;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.notice a {
+  color: #151813;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.notice button {
+  justify-self: end;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: #151813;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.notice button:hover {
+  background: #2c362e;
+}
+
+.notice :is(a, button):focus-visible {
+  outline: 2px solid #637712;
+  outline-offset: 3px;
+}

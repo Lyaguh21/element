@@ -1,6 +1,7 @@
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
-COPY frontend/package*.json ./
+COPY shared/cookie-notice/ /shared/cookie-notice/
+COPY frontend/package*.json frontend/.npmrc ./
 RUN npm ci
 COPY frontend/ .
 ARG VITE_LEGAL_URL=https://element-edu.ru/legal

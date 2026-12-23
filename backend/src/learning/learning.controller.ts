@@ -1,4 +1,4 @@
-import { sealOpenRouterKey } from "./openrouter-secret.js";
+import { sealAiStudioCredentials } from "./ai-studio-credentials.js";
 import { FileFieldsInterceptor } from "@nestjs/platform-express";
 import { UploadedFiles, UseInterceptors } from "@nestjs/common";
 import { documentTest } from "./document-test.js";
@@ -31,7 +31,7 @@ import { AuthService } from "../auth/auth.service.js";
 import { field, sessionToken } from "../auth/session-http.js";
 import { Database } from "../database.js";
 import { validateCourseBundle, validateTestDraft } from "./import-contracts.js";
-import { OpenRouter } from "./openrouter.js";
+import { AiStudio } from "./ai-studio.js";
 import {
   bankImportPrompt,
   courseArchivePrompt,
@@ -43,7 +43,7 @@ export class LearningController {
   constructor(
     private readonly auth: AuthService,
     private readonly db: Database,
-    private readonly openRouter: OpenRouter,
+    private readonly aiStudio: AiStudio,
   ) {}
 
   private async tutor(request: Request) {
@@ -53,9 +53,9 @@ export class LearningController {
   @Get("ai/usage")
   async usage(@Req() request: Request) {
     const cabinetId = await this.tutor(request);
-    const { plan, openRouterSecret } = await this.db.cabinet.findUniqueOrThrow({
+    const { plan, aiStudioSecret } = await this.db.cabinet.findUniqueOrThrow({
       where: { id: cabinetId },
-      select: { plan: true, openRouterSecret: true },
+      select: { plan: true, aiStudioSecret: true },
     });
     const { _sum } = await this.db.aiUsage.aggregate({
       where: { cabinetId, createdAt: { gte: budgetPeriod() } },
@@ -63,8 +63,8 @@ export class LearningController {
     });
     return {
       used: (_sum.costMicros ?? 0) / 1e6,
-      limit: openRouterSecret ? null : monthlyBudget(plan) / 1e6,
-      personal: !!openRouterSecret,
+      limit: aiStudioSecret ? null : monthlyBudget(plan) / 1e6,
+      personal: !!aiStudioSecret,
     };
   }
 
@@ -73,12 +73,15 @@ export class LearningController {
   async saveKey(@Req() request: Request, @Body() body: unknown) {
     const cabinetId = await this.tutor(request);
     const key = field(body, "key", 0, 128);
-    if (key && !/^sk-or-v1-[a-f0-9]{64}$/i.test(key))
-      throw new BadRequestException("Проверьте формат ключа OpenRouter");
+    const folderId = key ? field(body, "folderId", 20, 20) : "";
+    if (key && (!/^[a-zA-Z0-9_-]{20,128}$/.test(key) || key.startsWith("sk-or-")))
+      throw new BadRequestException("Проверьте формат API-ключа Yandex AI Studio");
+    if (key && !/^[a-z0-9]{20}$/.test(folderId))
+      throw new BadRequestException("Проверьте ID каталога Yandex Cloud");
     await this.db.cabinet.update({
       where: { id: cabinetId },
       data: {
-        openRouterSecret: key ? sealOpenRouterKey(key, cabinetId) : null,
+        aiStudioSecret: key ? sealAiStudioCredentials({ key, folderId }, cabinetId) : null,
       },
     });
     return { personal: !!key };
@@ -200,7 +203,7 @@ export class LearningController {
       !task.length
     )
       throw new BadRequestException("Выберите Word или PDF");
-    return documentTest(this.db, this.openRouter, cabinetId, task, ext, {
+    return documentTest(this.db, this.aiStudio, cabinetId, task, ext, {
       path: answer.originalname,
       body: answer.buffer,
     });
@@ -214,7 +217,7 @@ export class LearningController {
     const source = field(body, "source", 1, 24_000);
     const instructions = field(body, "instructions", 1, 2000);
     const { draft } = await metered(this.db, cabinetId, "TEST_DRAFT", () =>
-      this.openRouter.generateTestDraft(source, instructions),
+      this.aiStudio.generateTestDraft(source, instructions),
     );
 
     return draft;
@@ -347,7 +350,7 @@ export class LearningController {
         );
       const { draft, answer } = automatic
         ? await metered(this.db, cabinetId, "COURSE_CHAT", () =>
-            this.openRouter.assistTestEditor(
+            this.aiStudio.assistTestEditor(
               {
                 ...payload,
                 current: Array.isArray(input.current)
@@ -359,7 +362,7 @@ export class LearningController {
           )
         : {
             ...(await metered(this.db, cabinetId, "TEST_DRAFT", () =>
-              this.openRouter.generateTestDraft(
+              this.aiStudio.generateTestDraft(
                 JSON.stringify({ ...payload, current }),
                 (current
                   ? "Верни весь тест с изменениями. "
@@ -390,7 +393,7 @@ export class LearningController {
       };
     }
     const { answer } = await metered(this.db, cabinetId, "COURSE_CHAT", () =>
-      this.openRouter.answerCourse(payload, images),
+      this.aiStudio.answerCourse(payload, images),
     );
 
     return { answer };

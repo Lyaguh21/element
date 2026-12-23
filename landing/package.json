@@ -12,6 +12,7 @@
     "build": "next build"
   },
   "dependencies": {
+    "@element/cookie-notice": "file:../shared/cookie-notice",
     "@tabler/icons-react": "^3.55.0",
     "motion": "^12.23.0",
     "next": "^16.0.0",

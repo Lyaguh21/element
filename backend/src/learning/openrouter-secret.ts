@@ -1,13 +1,11 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { ServiceUnavailableException } from "@nestjs/common";
 
-export const personalOpenRouter = new AsyncLocalStorage<string>();
 function encryptionKey() {
-  const value = process.env.OPENROUTER_SECRET_ENCRYPTION_KEY;
+  const value = process.env.CREDENTIALS_ENCRYPTION_KEY ?? process.env.OPENROUTER_SECRET_ENCRYPTION_KEY;
   if (!value || !/^[a-f0-9]{64}$/i.test(value))
     throw new ServiceUnavailableException(
-      "Шифрование ключей OpenRouter ещё не настроено",
+      "Шифрование секретов ещё не настроено",
     );
   return Buffer.from(value, "hex");
 }
@@ -42,7 +40,7 @@ export function openOpenRouterKey(sealed: string, cabinetId: string, purpose = "
     ]).toString("utf8");
   } catch {
     throw new ServiceUnavailableException(
-      "Не удалось открыть сохранённый ключ OpenRouter",
+      "Не удалось открыть сохранённый секрет",
     );
   }
 }

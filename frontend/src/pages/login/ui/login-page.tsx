@@ -1,7 +1,6 @@
 import { useActionNotification } from "@/shared/lib/use-action-notification";
 import {
   Alert,
-  Anchor,
   Box,
   Button,
   Group,
@@ -26,16 +25,6 @@ import type { Account } from "@/entities/session";
 import { api } from "@/shared/api/http";
 import styles from "./login.module.css";
 
-const cookieNoticeKey = "element:cookie-notice";
-
-function hasAcceptedCookies() {
-  try {
-    return window.localStorage.getItem(cookieNoticeKey) === "accepted";
-  } catch {
-    return false;
-  }
-}
-
 function safeReturn(state: unknown, account: Account) {
   const from =
     state && typeof state === "object" && "from" in state
@@ -57,7 +46,6 @@ export function LoginPage() {
   const signOut = useSignOut();
   const notify = useActionNotification();
   const [validation, setValidation] = useState("");
-  const [cookieAccepted, setCookieAccepted] = useState(hasAcceptedCookies);
   const login = useMutation({
     gcTime: 0,
     mutationFn: (values: { login: string; password: string }) =>
@@ -93,7 +81,10 @@ export function LoginPage() {
   const canSubmit = session.isSuccess && !busy;
 
   return (
-    <Box component="main" className={styles.page} data-cookie-notice={!cookieAccepted || undefined}>
+    <Box
+      component="main"
+      className={styles.page}
+    >
       <Paper className={styles.card} aria-labelledby="login-heading">
         <Stack gap={24}>
           <Group gap={10} wrap="nowrap" justify="center">
@@ -141,9 +132,7 @@ export function LoginPage() {
                   const password =
                     temporary ?? String(fields.get("password") ?? "");
                   if (changing) {
-                    const newPassword = String(
-                      fields.get("newPassword") ?? "",
-                    );
+                    const newPassword = String(fields.get("newPassword") ?? "");
                     if (newPassword !== fields.get("confirmation")) {
                       setValidation(
                         "Пароли не совпадают. Повторите новый пароль.",
@@ -239,7 +228,13 @@ export function LoginPage() {
                 {validation || error?.message}
               </Alert>
             )}
-            <Button type="submit" mt={4} h={50} loading={busy} disabled={!canSubmit}>
+            <Button
+              type="submit"
+              mt={4}
+              h={50}
+              loading={busy}
+              disabled={!canSubmit}
+            >
               {changing ? "Сохранить пароль" : "Войти"}
             </Button>
             {changing && (
@@ -260,46 +255,6 @@ export function LoginPage() {
           </Stack>
         </Stack>
       </Paper>
-      {!cookieAccepted && (
-        <Paper
-          component="section"
-          className={styles.cookieNotice}
-          aria-labelledby="cookie-notice-heading"
-          withBorder
-          shadow="md"
-          p="md"
-          radius="lg"
-        >
-          <Stack gap={8}>
-            <Title id="cookie-notice-heading" order={2} size="h5">
-              Мы используем файлы cookie
-            </Title>
-            <Text size="sm" c="dimmed">
-              Продолжая пользоваться сайтом, вы соглашаетесь с этим.{" "}
-              <Anchor
-                href={(import.meta.env.VITE_LEGAL_URL || "https://element-edu.ru/legal") + "#cookies"}
-                size="sm"
-              >
-                Политика файлов cookie
-              </Anchor>
-            </Text>
-            <Button
-              size="compact-sm"
-              ml="auto"
-              onClick={() => {
-                try {
-                  window.localStorage.setItem(cookieNoticeKey, "accepted");
-                } catch {
-                  // The notice can still be dismissed if storage is blocked.
-                }
-                setCookieAccepted(true);
-              }}
-            >
-              Согласен
-            </Button>
-          </Stack>
-        </Paper>
-      )}
     </Box>
   );
 }

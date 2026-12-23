@@ -20,9 +20,15 @@ enum Plan {
   PRO
 }
 
+model AiStudioBudget {
+  fingerprint     String @id
+  committedMicros Int
+}
+
 model Cabinet {
   aiLimit Int?
   openRouterSecret String?
+  aiStudioSecret   String?
   id        String    @id @default(uuid()) @db.Uuid
   name      String    @db.VarChar(120)
   createdAt DateTime  @default(now()) @db.Timestamptz

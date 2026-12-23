@@ -12,7 +12,7 @@ import { Database } from "./database.js";
 import { AdminController } from "./admin/admin.controller.js";
 import { AdminService } from "./admin/admin.service.js";
 import { LearningController } from "./learning/learning.controller.js";
-import { OpenRouter } from "./learning/openrouter.js";
+import { AiStudio } from "./learning/ai-studio.js";
 import { maxArchiveBytes } from "./learning/course-archive.js";
 import { CoursesController } from "./learning/courses.controller.js";
 import { CoursesService } from "./learning/courses.service.js";
@@ -58,7 +58,7 @@ import { TaskBankController } from "./learning/task-bank.controller.js";
     Database,
     AuthService,
     AdminService,
-    OpenRouter,
+    AiStudio,
     CoursesService,
     DirectoryService,
     WorkService,
