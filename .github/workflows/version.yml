@@ -1,0 +1,59 @@
+name: Bump app patch version
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Increase patch version once for this push
+        env:
+          PUSH_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          version_file=frontend/src/shared/config/info.ts
+          marker="Version-bump-for: $PUSH_SHA"
+
+          for delay in 1 2 4 8 16; do
+            git fetch --no-tags origin main
+            git switch --detach FETCH_HEAD
+            if git log --fixed-strings --grep="$marker" -1 --format=%H | grep -q .; then
+              exit 0
+            fi
+
+            version=$(node --input-type=module - "$version_file" <<'NODE'
+          import { readFileSync, writeFileSync } from "node:fs";
+          const file = process.argv[2];
+          const source = readFileSync(file, "utf8");
+          const pattern = /(?<=export const VERSION_APP = ")\d+\.\d+\.(\d+)(?= beta";)/;
+          const match = source.match(pattern);
+          if (!match) throw new Error("Expected a patch version with the beta suffix");
+          const version = match[0].replace(/\d+$/, String(BigInt(match[1]) + 1n));
+          writeFileSync(file, source.replace(pattern, version));
+          console.log(version);
+          NODE
+            )
+            git add -- "$version_file"
+            git commit -m "Bump app version to $version beta" -m "$marker"
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            sleep "$delay"
+          done
+
+          echo "Could not publish patch version to main."
+          exit 1
