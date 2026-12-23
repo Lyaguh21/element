@@ -123,33 +123,56 @@ export class CoursesController {
 
   @Post(":id/archives/preview")
   @HttpCode(200)
-  @Throttle({ default: { limit: 12, ttl: 60_000 } })
+  @Throttle({ default: { limit: 360, ttl: 60_000 } })
   async preview(
     @Req() request: Request,
     @Param("id", ParseUUIDPipe) id: string,
+    @Query("upload") upload?: string,
+    @Query("offset") offset?: string,
+    @Query("size") size?: string,
   ) {
     const cabinet = await this.tutor(request);
     const encoding = request.headers["content-encoding"] ?? "identity";
     if (!request.is("application/zip") || encoding !== "identity")
       throw new BadRequestException("Выберите ZIP");
-    if (Number(request.headers["content-length"]) > maxCourseBytes)
+    const length = Number(request.headers["content-length"]);
+    const expected = size === undefined ? undefined : Number(size);
+    if (length > maxCourseBytes || (expected !== undefined && expected > maxCourseBytes))
       throw new PayloadTooLargeException("Выберите ZIP до 2 ГБ");
-    await this.courses.get(cabinet, id);
-    if (this.archiveFiles.size >= 3)
-      throw new ServiceUnavailableException(
-        "Все слоты импорта заняты. Закройте предыдущие предпросмотры или повторите позже.",
-      );
-    const token = randomUUID();
-    const file = join(tmpdir(), "element-" + token + ".zip");
-    this.archiveFiles.add(file);
+    const position = offset === undefined ? 0 : Number(offset);
+    if (expected !== undefined && (!Number.isSafeInteger(expected) || expected < 1 ||
+        !Number.isSafeInteger(position) || position < 0 ||
+        !Number.isSafeInteger(length) || length < 1 || length > 8 * 1024 ** 2 ||
+        position + length > expected || (!upload && position !== 0)))
+      throw new BadRequestException("Некорректная часть ZIP");
+    const token = upload || randomUUID();
+    let pending = this.uploads.get(token);
+    if (upload) {
+      if (!pending || pending.cabinet !== cabinet || pending.id !== id)
+        throw new NotFoundException("Загрузите архив заново");
+      if (expected === undefined || pending.busy || pending.position !== position || pending.expected !== expected)
+        throw new ConflictException("Части ZIP получены не по порядку");
+    } else {
+      await this.courses.get(cabinet, id);
+      if (this.archiveFiles.size >= 3)
+        throw new ServiceUnavailableException("Все слоты импорта заняты. Повторите позже.");
+      const file = join(tmpdir(), "element-" + token + ".zip");
+      this.archiveFiles.add(file);
+      pending = { cabinet, id, file, expected, position: 0, busy: false };
+      this.uploads.set(token, pending);
+    }
+    const { file } = pending;
+    pending.busy = true;
+    clearTimeout(pending.expiry);
     try {
-      const handle = await open(file, "wx", 0o600);
+      const handle = await open(file, upload ? "a" : "wx", 0o600);
       let total = 0;
       try {
         for await (const chunk of request.iterator({ destroyOnReturn: false })) {
           const bytes = chunk as Buffer;
           total += bytes.length;
-          if (total > maxCourseBytes) {
+          if (position + total > (expected ?? maxCourseBytes) ||
+              (expected !== undefined && total > length)) {
             request.resume();
             throw new PayloadTooLargeException("Выберите ZIP до 2 ГБ");
           }
@@ -166,6 +189,17 @@ export class CoursesController {
       } finally {
         await handle.close();
       }
+      if (expected !== undefined && total !== length)
+        throw new BadRequestException("Часть ZIP получена не полностью");
+      if (expected !== undefined && position + total < expected) {
+        pending.position = position + total;
+        pending.busy = false;
+        pending.expiry = setTimeout(() => {
+          if (this.uploads.delete(token)) void this.releaseArchive(file);
+        }, 10 * 60_000).unref();
+        return { upload: token, offset: pending.position };
+      }
+      this.uploads.delete(token);
       const result = await this.courses.previewArchive(file);
       this.previews.set(token, { cabinet, id, file, entries: result.entries });
       setTimeout(() => {
@@ -173,10 +207,20 @@ export class CoursesController {
       }, 30 * 60_000).unref();
       return { ...result, token };
     } catch (error) {
+      this.uploads.delete(token);
       await this.releaseArchive(file);
       throw error;
     }
   }
+  private uploads = new Map<string, {
+    cabinet: string;
+    id: string;
+    file: string;
+    expected?: number;
+    position: number;
+    busy: boolean;
+    expiry?: NodeJS.Timeout;
+  }>();
   private archiveFiles = new Set<string>();
   private async releaseArchive(file: string) {
     try {

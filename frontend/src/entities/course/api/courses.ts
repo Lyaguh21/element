@@ -63,8 +63,24 @@ export const saveCourse = (course: Course) =>
     outline: course.outline,
     version: course.version,
   });
-export const previewArchive = (id: string, zip: File) =>
-  api<ArchivePreview>(`${root}/${id}/archives/preview`, "POST", zip);
+export async function previewArchive(id: string, zip: File) {
+  const path = `${root}/${id}/archives/preview`;
+  const chunkSize = 8 * 1024 ** 2;
+  if (zip.size <= chunkSize) return api<ArchivePreview>(path, "POST", zip);
+  let upload: string | undefined;
+  for (let offset = 0; offset < zip.size; offset += chunkSize) {
+    const query = new URLSearchParams({ size: String(zip.size), offset: String(offset) });
+    if (upload) query.set("upload", upload);
+    const chunk = new File([zip.slice(offset, offset + chunkSize)], zip.name);
+    const result = await api<ArchivePreview | { upload: string; offset: number }>(
+      `${path}?${query}`, "POST", chunk,
+    );
+    if ("entries" in result) return result;
+    if (result.offset !== offset + chunk.size) break;
+    upload = result.upload;
+  }
+  throw new Error("Не удалось завершить загрузку ZIP");
+}
 export const importArchive = (
   id: string,
   version: number,
