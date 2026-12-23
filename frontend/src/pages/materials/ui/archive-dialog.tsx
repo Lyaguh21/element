@@ -128,6 +128,7 @@ export function ArchiveDialog({
   const [content, setContent] = useState(false);
   const [version] = useState(course.version);
   const [entries, set] = useState<ArchiveEntry[]>([]);
+  const [fileError, setFileError] = useState("");
   const preview = useMutation({
     mutationFn: (file: File) => previewArchive(course.id, file),
     onSuccess: (data) => set(data.entries),
@@ -212,7 +213,14 @@ export function ArchiveDialog({
               <FileButton
                 accept=".zip"
                 onChange={(file) => {
-                  if (file) preview.mutate(file);
+                  if (!file) return;
+                  preview.reset();
+                  if (!file.size || file.size > 100 * 1024 * 1024) {
+                    setFileError("Выберите непустой ZIP размером до 100 МБ.");
+                    return;
+                  }
+                  setFileError("");
+                  preview.mutate(file);
                 }}
               >
                 {(props) => (
@@ -329,7 +337,7 @@ export function ArchiveDialog({
             </Group>
           </>
         )}
-        {error && <Alert color="red">{error.message}</Alert>}
+        {(fileError || error) && <Alert color="red">{fileError || error?.message}</Alert>}
       </Stack>
     </Modal>
   );
