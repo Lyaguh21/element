@@ -33,3 +33,17 @@
   line-height: 1.15;
   letter-spacing: -0.03em;
 }
+
+.cookieNotice {
+  position: fixed;
+  z-index: 10;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(40px + env(safe-area-inset-bottom));
+  width: min(320px, calc(100% - 32px));
+}
+
+@media (max-width: 1140px) {
+  .page[data-cookie-notice] {
+    padding-bottom: calc(170px + env(safe-area-inset-bottom));
+  }
+}
