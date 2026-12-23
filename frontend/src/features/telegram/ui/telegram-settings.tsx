@@ -15,7 +15,8 @@ import {
   Title,
 } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { sessionQuery } from "@/entities/session";
 import { api } from "@/shared/api/http";
 import styles from "./telegram-settings.module.css";
@@ -49,6 +50,7 @@ type BotLink = { url: string; expiresAt: string };
 
 export function TelegramSettings({ panel = false }: { panel?: boolean }) {
   const [opened, setOpened] = useState(false);
+  const [params, setParams] = useSearchParams();
   const { data: account } = useQuery(sessionQuery);
   const client = useQueryClient();
   const key = ["telegram", "status", account?.id];
@@ -99,6 +101,15 @@ export function TelegramSettings({ panel = false }: { panel?: boolean }) {
       ? link.data
       : null;
   const connected = status.data?.connected;
+  useEffect(() => {
+    if (!panel || params.get("telegram") !== "connect" || !status.data) return;
+    if (!status.data.connected) setOpened(true);
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete("telegram");
+      return next;
+    }, { replace: true });
+  }, [panel, params, setParams, status.data]);
   const error = status.error ?? disconnect.error ?? preference.error;
   const contents = (
     <Stack gap={16}>

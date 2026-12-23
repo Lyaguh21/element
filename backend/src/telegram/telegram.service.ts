@@ -274,13 +274,24 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
       },
       data: { candidateChat: chatId, candidateLabel: label },
     });
+    const candidate = changed.count
+      ? await this.db.telegramLink.findFirst({
+          where: { candidateChat: chatId, tokenHash: tokenHash(token) },
+          select: { account: { select: { role: true } } },
+        })
+      : null;
+    const destination =
+      candidate?.account.role === "ADMIN" ? "/admin?tab=telegram&telegram=connect" :
+      candidate?.account.role === "STUDENT" ? "/student/notifications?telegram=connect" :
+      candidate?.account.role === "PARENT" ? "/parent/notifications?telegram=connect" :
+      candidate?.account.role === "TUTOR" ? "/notifications?telegram=connect" : "/login";
     await this.send(
       chatId,
       changed.count
         ? "Вернитесь в кабинет «Элемент» и подтвердите привязку."
         : "Ссылка устарела. Запросите новую в кабинете.",
       "Открыть кабинет",
-      "/login",
+      destination,
     );
   }
 
