@@ -1,6 +1,7 @@
 import { useActionNotification } from "@/shared/lib/use-action-notification";
 import {
   Alert,
+  Anchor,
   Box,
   Button,
   Group,
@@ -271,10 +272,16 @@ export function LoginPage() {
         >
           <Stack gap={8}>
             <Title id="cookie-notice-heading" order={2} size="h5">
-              Используем cookie
+              Мы используем файлы cookie
             </Title>
             <Text size="sm" c="dimmed">
-              Cookie помогают сохранять вход в кабинет.
+              Продолжая пользоваться сайтом, вы соглашаетесь с этим.{" "}
+              <Anchor
+                href={(import.meta.env.VITE_LEGAL_URL || "https://element-edu.ru/legal") + "#cookies"}
+                size="sm"
+              >
+                Политика файлов cookie
+              </Anchor>
             </Text>
             <Button
               size="compact-sm"
