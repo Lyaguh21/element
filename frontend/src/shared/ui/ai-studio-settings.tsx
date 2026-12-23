@@ -76,7 +76,7 @@ export function AiStudioSettings() {
           <Text size="sm" c="dimmed">
             Свои ключи можно найти в разделе «Управление → Доступ → API-ключи»,
             а статистику запросов и токенов — в разделе «Мониторинг».
-            Квоты и оплата действуют по условиям Яндекса.
+            Свой ключ доступен на любом тарифе Элемента. Квоты и оплата действуют по условиям Яндекса.
           </Text>
           <Group gap="sm">
             <Anchor
@@ -98,7 +98,7 @@ export function AiStudioSettings() {
           </Group>
         </Stack>
       </Collapse>
-      {data?.personal && <Text size="sm" c="dimmed">Ключ подключён.</Text>}
+      {data?.personal && <Text size="sm" c="dimmed">Ключ подключён. Его значение скрыто.</Text>}
       <TextInput
         label="ID каталога Yandex Cloud"
         name="yandex-cloud-folder-id"
