@@ -1,5 +1,5 @@
 import { BadRequestException } from "@nestjs/common";
-import { inferManifest, readCourseArchive } from "./course-archive.js";
+import { inferManifest, indexCourseArchive } from "./course-archive.js";
 import {
   validateCourseBundle,
   type CourseNode,
@@ -101,8 +101,8 @@ export function checkStructure(sections: CourseBundle["sections"]) {
   }
   for (const s of sections) walk(s.children, 1);
 }
-export async function planArchive(data: Buffer, patch?: unknown) {
-  const { files, manifest: original } = await readCourseArchive(data, true);
+export async function planArchive(data: string | Buffer, patch?: unknown, verify = false) {
+  const { files, manifest: original, textFiles } = await indexCourseArchive(data, verify);
   if (!files.size) throw new BadRequestException("В архиве нет файлов");
   const paths = [...files.keys()];
   const declared = new Map<string, string[]>(),
@@ -175,7 +175,7 @@ export async function planArchive(data: Buffer, patch?: unknown) {
     routes.set(path, route);
     return { path, route: route.join("/"), kind };
   });
-  const manifest = inferManifest(files, routes);
+  const manifest = inferManifest(new Map(paths.map((path) => [path, textFiles.get(path)])), routes);
   const checked = validateCourseBundle(manifest, new Set(paths));
   if (!checked.value) throw new BadRequestException(checked.issues[0].message);
   const byPath = new Map(entries.map((e) => [e.path, e]));

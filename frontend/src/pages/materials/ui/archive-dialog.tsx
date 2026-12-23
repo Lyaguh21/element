@@ -200,7 +200,8 @@ export function ArchiveDialog({
               >
                 <IconFileZip size={28} />
               </ThemeIcon>
-              <Text fw={600}>Выберите ZIP до 100 МБ</Text>
+              <Text fw={600}>Выберите ZIP до 2 ГБ</Text>
+              <Text size="xs" c="dimmed">До 50 МБ на файл внутри архива</Text>
               <Text ta="center" size="sm">
                 Раздел / Тема / Урок
                 <br />
@@ -215,8 +216,8 @@ export function ArchiveDialog({
                 onChange={(file) => {
                   if (!file) return;
                   preview.reset();
-                  if (!file.size || file.size > 100 * 1024 * 1024) {
-                    setFileError("Выберите непустой ZIP размером до 100 МБ.");
+                  if (!file.size || file.size > 2 * 1024 ** 3) {
+                    setFileError("Выберите непустой ZIP размером до 2 ГБ.");
                     return;
                   }
                   setFileError("");

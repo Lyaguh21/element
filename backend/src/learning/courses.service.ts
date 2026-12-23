@@ -315,16 +315,15 @@ export class CoursesService {
     return updated[0];
   }
 
-  async previewArchive(cabinetId: string, id: string, data: unknown) {
-    await this.get(cabinetId, id);
-    const { entries, assignments } = await this.readArchive(data);
+  async previewArchive(data: string) {
+    const { entries, assignments } = await this.readArchive(data, undefined, true);
     return {
       entries,
       homeworkCount: assignments.length,
       documents: assignments.filter((a) => a.ext !== "json").map((a) => a.path),
     };
   }
-  async suggest(cabinetId: string, entries: Entry[], archive?: Buffer) {
+  async suggest(cabinetId: string, entries: Entry[], archive?: string) {
     const result: Entry[] = [];
     const files = archive ? (await this.readArchive(archive)).files : undefined;
     const size = files ? 6 : 35;
@@ -340,7 +339,7 @@ export class CoursesService {
             continue;
           try {
             const [page] = await renderDocument(
-              files.get(entry.path)!,
+              await files.get(entry.path)!(),
               entry.path.split(".").at(-1)!.toLowerCase(),
             );
             if (page && page.length < 3000000) samples.push({ index, page });
@@ -390,7 +389,7 @@ export class CoursesService {
     cabinetId: string,
     id: string,
     version: number,
-    data: unknown,
+    data: string,
     patch?: unknown,
     progress?: (done: number, total: number) => void,
   ) {
@@ -409,7 +408,7 @@ export class CoursesService {
     let blocked = "";
     for (const { lesson, path, ext, kind, keys } of assignments) {
       try {
-        const body = files.get(path)!;
+        const body = await files.get(path)!();
         let questions: DraftQuestion[];
         if (ext === "json") {
           let input;
@@ -445,7 +444,7 @@ export class CoursesService {
               cabinetId,
               body,
               ext,
-              key ? { path: key, body: files.get(key)! } : undefined,
+              key ? { path: key, body: await files.get(key)!() } : undefined,
             )
           ).questions;
         }
@@ -510,11 +509,11 @@ export class CoursesService {
       unclassified: [...outline.unclassified, ...manifest.unclassified],
     };
     const rows: Prisma.CourseAssetCreateManyInput[] = [];
-    for (const [path, contents] of files) {
+    for (const [path, read] of files) {
       rows.push({
         courseId: id,
         path: prefix + path,
-        objectKey: await storeFile(id, contents),
+        objectKey: await storeFile(id, await read()),
       });
       progress?.(++done, total);
     }
@@ -607,10 +606,9 @@ export class CoursesService {
     );
   }
 
-  private async readArchive(data: unknown, patch?: unknown) {
-    if (!Buffer.isBuffer(data)) throw new BadRequestException("Выберите ZIP");
+  private async readArchive(data: string, patch?: unknown, verify = false) {
     try {
-      return await planArchive(data, patch);
+      return await planArchive(data, patch, verify);
     } catch (e) {
       if (e instanceof CourseArchiveError)
         throw new UnprocessableEntityException(e.message);

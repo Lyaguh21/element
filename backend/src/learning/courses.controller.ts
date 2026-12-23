@@ -1,13 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { writeFile, readFile, unlink } from "node:fs/promises";
+import { open, unlink } from "node:fs/promises";
 import {
   HttpException,
   ConflictException,
   NotFoundException,
+  PayloadTooLargeException,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import type { Entry } from "./archive-plan.js";
+import { maxCourseBytes } from "./course-archive.js";
 import { serveAsset } from "./bucket.js";
 import {
   BadRequestException,
@@ -124,25 +127,64 @@ export class CoursesController {
   async preview(
     @Req() request: Request,
     @Param("id", ParseUUIDPipe) id: string,
-    @Body() archive: unknown,
   ) {
     const cabinet = await this.tutor(request);
-    if (
-      [...this.previews.values()].filter((item) => item.cabinet === cabinet)
-        .length >= 5
-    )
-      throw new ConflictException(
-        "Слишком много открытых архивов. Закройте предыдущие предпросмотры или подождите 30 минут.",
+    const encoding = request.headers["content-encoding"] ?? "identity";
+    if (!request.is("application/zip") || encoding !== "identity")
+      throw new BadRequestException("Выберите ZIP");
+    if (Number(request.headers["content-length"]) > maxCourseBytes)
+      throw new PayloadTooLargeException("Выберите ZIP до 2 ГБ");
+    await this.courses.get(cabinet, id);
+    if (this.archiveFiles.size >= 3)
+      throw new ServiceUnavailableException(
+        "Все слоты импорта заняты. Закройте предыдущие предпросмотры или повторите позже.",
       );
-    const result = await this.courses.previewArchive(cabinet, id, archive);
     const token = randomUUID();
     const file = join(tmpdir(), "element-" + token + ".zip");
-    await writeFile(file, archive as Buffer, { flag: "wx", mode: 0o600 });
-    this.previews.set(token, { cabinet, id, file, entries: result.entries });
-    setTimeout(() => {
-      if (this.previews.delete(token)) void unlink(file).catch(() => {});
-    }, 30 * 60_000).unref();
-    return { ...result, token };
+    this.archiveFiles.add(file);
+    try {
+      const handle = await open(file, "wx", 0o600);
+      let total = 0;
+      try {
+        for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+          const bytes = chunk as Buffer;
+          total += bytes.length;
+          if (total > maxCourseBytes) {
+            request.resume();
+            throw new PayloadTooLargeException("Выберите ZIP до 2 ГБ");
+          }
+          let offset = 0;
+          while (offset < bytes.length) {
+            const { bytesWritten } = await handle.write(
+              bytes,
+              offset,
+              bytes.length - offset,
+            );
+            offset += bytesWritten;
+          }
+        }
+      } finally {
+        await handle.close();
+      }
+      const result = await this.courses.previewArchive(file);
+      this.previews.set(token, { cabinet, id, file, entries: result.entries });
+      setTimeout(() => {
+        if (this.previews.delete(token)) void this.releaseArchive(file);
+      }, 30 * 60_000).unref();
+      return { ...result, token };
+    } catch (error) {
+      await this.releaseArchive(file);
+      throw error;
+    }
+  }
+  private archiveFiles = new Set<string>();
+  private async releaseArchive(file: string) {
+    try {
+      await unlink(file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return;
+    }
+    this.archiveFiles.delete(file);
   }
   private previews = new Map<
     string,
@@ -179,7 +221,7 @@ export class CoursesController {
     const data = this.previews.get(token);
     if (data?.cabinet === cabinet && data.id === id) {
       this.previews.delete(token);
-      await unlink(data.file).catch(() => {});
+      await this.releaseArchive(data.file);
     }
   }
   @Post(":id/archives/suggest")
@@ -195,7 +237,7 @@ export class CoursesController {
     return this.courses.suggest(
       cabinet,
       plan.entries,
-      content === true ? await readFile(plan.file) : undefined,
+      content === true ? plan.file : undefined,
     );
   }
   @Get(":id/archives/status")
@@ -226,16 +268,14 @@ export class CoursesController {
     this.previews.delete(token);
     const job = { token, done: 0, total: entries.length + 1, finished: false };
     this.jobs.set(key, job);
-    void readFile(file)
-      .then((data) =>
-        this.courses.importArchive(
-          cabinet,
-          id,
-          version,
-          data,
-          entries,
-          (done, total) => Object.assign(job, { done, total }),
-        ),
+    void this.courses
+      .importArchive(
+        cabinet,
+        id,
+        version,
+        file,
+        entries,
+        (done, total) => Object.assign(job, { done, total }),
       )
       .then(({ warnings, createdTests }) => {
         Object.assign(job, { warnings, createdTests, done: job.total });
@@ -250,7 +290,7 @@ export class CoursesController {
       })
       .finally(() => {
         job.finished = true;
-        void unlink(file).catch(() => {});
+        void this.releaseArchive(file);
         setTimeout(() => {
           if (this.jobs.get(key) === job) this.jobs.delete(key);
         }, 3600000).unref();

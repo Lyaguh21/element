@@ -1,5 +1,6 @@
 import "dotenv/config";
 import "reflect-metadata";
+import type { Server } from "node:http";
 import { Module } from "@nestjs/common";
 import { APP_GUARD, NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
@@ -13,7 +14,7 @@ import { AdminController } from "./admin/admin.controller.js";
 import { AdminService } from "./admin/admin.service.js";
 import { LearningController } from "./learning/learning.controller.js";
 import { OpenRouter } from "./learning/openrouter.js";
-import { maxArchiveBytes, maxCourseBytes } from "./learning/course-archive.js";
+import { maxArchiveBytes } from "./learning/course-archive.js";
 import { CoursesController } from "./learning/courses.controller.js";
 import { CoursesService } from "./learning/courses.service.js";
 import { CourseTestsController } from "./learning/course-tests.controller.js";
@@ -118,10 +119,6 @@ async function bootstrap() {
     raw({ type: "application/octet-stream", limit: "50mb", inflate: false }),
   );
   app.use(
-    "/api/learning/courses/:id/archives",
-    raw({ type: "application/zip", limit: maxCourseBytes, inflate: false }),
-  );
-  app.use(
     "/api/learning/figures",
     raw({ type: "application/octet-stream", limit: "5mb", inflate: false }),
   );
@@ -142,6 +139,8 @@ async function bootstrap() {
     }),
   );
   app.useBodyParser("json", { limit: "2mb" });
+  const server: Server = app.getHttpServer();
+  server.requestTimeout = 30 * 60_000;
   await app.listen(
     Number(process.env.PORT ?? 3000),
     process.env.HOST ?? "127.0.0.1",

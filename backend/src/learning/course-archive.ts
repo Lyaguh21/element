@@ -1,5 +1,7 @@
 import { crc32 } from "node:zlib";
+import { stat } from "node:fs/promises";
 import yauzl from "yauzl";
+import type { Entry, ZipFile } from "yauzl";
 import { validateCourseBundle } from "./import-contracts.ts";
 import type {
   CourseBundle,
@@ -54,7 +56,7 @@ function getLesson(nodes: CourseNode[], title: string) {
 }
 
 export function inferManifest(
-  files: Map<string, Buffer>,
+  files: ReadonlyMap<string, Buffer | undefined>,
   routes?: Map<string, string[]>,
 ): CourseBundle {
   const manifest: CourseBundle = {
@@ -87,7 +89,7 @@ export function inferManifest(
     const lesson = getLesson(nodes, parts[parts.length - 2]);
     const title = parts[parts.length - 1];
     let markdown: string | undefined;
-    if (/\.(?:md|txt)$/i.test(title) && content.length <= 100_000) {
+    if (content && /\.(?:md|txt)$/i.test(title) && content.length <= 100_000) {
       try {
         markdown = decode(content).trim() || undefined;
       } catch {
@@ -103,23 +105,48 @@ export function inferManifest(
   return manifest;
 }
 
-export const maxCourseBytes = 100 * 1024 * 1024;
-export async function readZipFiles(buffer: Buffer, course = false) {
+export const maxCourseBytes = 2 * 1024 ** 3;
+const maxCourseEntryBytes = 50 * 1024 ** 2;
+const zipOptions = {
+  lazyEntries: true,
+  strictFileNames: true,
+  validateEntrySizes: true,
+  autoClose: false,
+};
+
+async function readEntry(archive: ZipFile, entry: Entry) {
+  const stream = await archive.openReadStreamPromise(entry);
+  const content = Buffer.alloc(entry.uncompressedSize);
+  let offset = 0;
+  for await (const chunk of stream) {
+    const bytes = chunk as Buffer;
+    if (offset + bytes.length > content.length)
+      throw new CourseArchiveError("Размер файла не совпадает с данными ZIP");
+    offset += bytes.copy(content, offset);
+  }
+  if (offset !== content.length || crc32(content) !== entry.crc32)
+    throw new CourseArchiveError("Контрольная сумма файла в ZIP не совпадает");
+  return content;
+}
+
+async function collectZipFiles<T>(
+  source: Buffer | string,
+  course: boolean,
+  collect: (archive: ZipFile, entry: Entry) => T | Promise<T>,
+) {
+  const size = typeof source === "string" ? (await stat(source)).size : source.length;
   if (
-    !buffer.length ||
-    buffer.length > (course ? maxCourseBytes : maxArchiveBytes)
+    !size ||
+    size > (course ? maxCourseBytes : maxArchiveBytes)
   )
     throw new CourseArchiveError(
-      course ? "Выберите ZIP до 100 МБ" : "Выберите ZIP до 12 МБ",
+      course ? "Выберите ZIP до 2 ГБ" : "Выберите ZIP до 12 МБ",
     );
   try {
-    const archive = await yauzl.fromBufferPromise(buffer, {
-      lazyEntries: true,
-      strictFileNames: true,
-      validateEntrySizes: true,
-      autoClose: false,
-    });
-    const files = new Map<string, Buffer>();
+    const archive = typeof source === "string"
+      ? await yauzl.openPromise(source, zipOptions)
+      : await yauzl.fromBufferPromise(source, zipOptions);
+    const files = new Map<string, T>();
     const seen = new Set<string>();
     let expanded = 0;
     try {
@@ -158,21 +185,13 @@ export async function readZipFiles(buffer: Buffer, course = false) {
         expanded += entry.uncompressedSize;
         if (
           expanded > (course ? 2 * maxCourseBytes : maxExpandedBytes) ||
-          entry.uncompressedSize > (course ? maxCourseBytes / 2 : maxEntryBytes)
+          entry.uncompressedSize > (course ? maxCourseEntryBytes : maxEntryBytes)
         ) {
           throw new CourseArchiveError(
             "Превышен распакованный размер ZIP или отдельного файла",
           );
         }
-        const stream = await archive.openReadStreamPromise(entry);
-        const chunks: Buffer[] = [];
-        for await (const chunk of stream) chunks.push(chunk as Buffer);
-        const content = Buffer.concat(chunks, entry.uncompressedSize);
-        if (crc32(content) !== entry.crc32)
-          throw new CourseArchiveError(
-            "Контрольная сумма файла в ZIP не совпадает",
-          );
-        files.set(path, content);
+        files.set(path, await collect(archive, entry));
       }
     } finally {
       archive.close();
@@ -191,6 +210,60 @@ export async function readZipFiles(buffer: Buffer, course = false) {
       "Не удалось прочитать ZIP. Проверьте формат и целостность файла.",
     );
   }
+}
+
+export function readZipFiles(buffer: Buffer, course = false) {
+  return collectZipFiles(buffer, course, readEntry);
+}
+
+export async function indexCourseArchive(source: string | Buffer, verify = false) {
+  const entries = await collectZipFiles(source, true, async (archive, entry) => {
+    if (verify) {
+      let checksum = 0;
+      for await (const chunk of await archive.openReadStreamPromise(entry))
+        checksum = crc32(chunk as Buffer, checksum);
+      if (checksum !== entry.crc32)
+        throw new CourseArchiveError("Контрольная сумма файла в ZIP не совпадает");
+    }
+    return entry;
+  });
+  const files = new Map<string, () => Promise<Buffer>>();
+  const textFiles = new Map<string, Buffer>();
+  for (const [path, entry] of entries) {
+    if (/(^|\/)(__MACOSX\/|\.DS_Store$|\._|~\$|Thumbs\.db$)/i.test(path)) continue;
+    const read = async () => {
+      const archive = typeof source === "string"
+        ? await yauzl.openPromise(source, zipOptions)
+        : await yauzl.fromBufferPromise(source, zipOptions);
+      try {
+        return await readEntry(archive, entry);
+      } finally {
+        archive.close();
+      }
+    };
+    files.set(path, read);
+    if (/\.(?:md|txt)$/i.test(path) && entry.uncompressedSize <= 100_000)
+      textFiles.set(path, await read());
+  }
+  const manifestFile = files.get("course.json");
+  const manifest = manifestFile
+    ? parseManifest(await manifestFile(), new Set([...files.keys()].filter((path) => path !== "course.json")))
+    : undefined;
+  files.delete("course.json");
+  return { files, manifest, textFiles };
+}
+
+function parseManifest(content: Buffer, paths: Set<string>) {
+  let candidate: unknown;
+  try {
+    candidate = JSON.parse(decode(content));
+  } catch {
+    throw new CourseArchiveError("В course.json ожидается валидный JSON в UTF-8");
+  }
+  const result = validateCourseBundle(candidate, paths);
+  if (!result.value)
+    throw new CourseArchiveError(result.issues[0].message, result.issues);
+  return result.value;
 }
 
 export async function readCourseArchive(buffer: Buffer, normalize = false) {

@@ -1,7 +1,38 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdtemp, open, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { zip } from "./zip-helper.mjs";
-import { readCourseArchive } from "../src/learning/course-archive.ts";
+import { indexCourseArchive, maxCourseBytes, readCourseArchive } from "../src/learning/course-archive.ts";
+
+test("the disk-backed ZIP index handles the full limit without buffering the archive", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "element-course-test-"));
+  const file = join(directory, "course.zip");
+  const path = "Раздел/Тема/Урок/Материал.md";
+  try {
+    const archive = zip([[path, "Материал"]]);
+    const footer = archive.subarray(-22);
+    const centralOffset = footer.readUInt32LE(16);
+    const directoryAndFooter = archive.subarray(centralOffset);
+    const handle = await open(file, "wx");
+    try {
+      const finalCentralOffset = maxCourseBytes - directoryAndFooter.length;
+      footer.writeUInt32LE(finalCentralOffset, 16);
+      await handle.write(archive.subarray(0, centralOffset), 0, centralOffset, 0);
+      await handle.write(directoryAndFooter, 0, directoryAndFooter.length, finalCentralOffset);
+      const index = await indexCourseArchive(file, true);
+      assert.equal((await index.files.get(path)()).toString(), "Материал");
+      await handle.truncate(maxCourseBytes + 1);
+      await assert.rejects(indexCourseArchive(file), /до 2 ГБ/);
+    } finally {
+      await handle.close();
+    }
+  } finally {
+    await rm(file, { force: true });
+    await rm(directory, { force: true, recursive: true });
+  }
+});
 
 test("course ZIP preserves source bytes and validates manifest references", async () => {
   const path = "Органика/Спирты/Этанол/Конспект.md";
