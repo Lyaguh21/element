@@ -1,8 +1,8 @@
 import {
-  OpenRouterSettings,
+  AiStudioSettings,
   aiUsageKey,
   fetchAiUsage,
-} from "@/shared/ui/openrouter-settings";
+} from "@/shared/ui/ai-studio-settings";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useNavigate } from "react-router";
@@ -279,7 +279,7 @@ export function CourseAssistant({
               {usage.data ? (
                 <>
                   {usage.data.personal
-                    ? "Свой ключ OpenRouter"
+                    ? "Свой ключ Yandex AI Studio"
                     : `Бюджет месяца · ${usage.data.used.toFixed(2)} / `}
                   {usage.data.personal ? null : usage.data.limit === null ? (
                     <IconInfinity
@@ -310,11 +310,11 @@ export function CourseAssistant({
           w="fit-content"
           onClick={() => setKeySettings(!keySettings)}
         >
-          Свой ключ OpenRouter · вне бюджета подписки
+          Свой ключ Yandex AI Studio · вне бюджета подписки
         </Button>
         {keySettings && (
           <Paper p="sm" withBorder>
-            <OpenRouterSettings />
+            <AiStudioSettings />
           </Paper>
         )}
         <ScrollArea

@@ -11,7 +11,7 @@ import { Database } from "../database.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { CourseArchiveError } from "./course-archive.js";
 import { HttpException } from "@nestjs/common";
-import { OpenRouter } from "./openrouter.js";
+import { AiStudio } from "./ai-studio.js";
 import { documentTest } from "./document-test.js";
 import type { DraftQuestion } from "./import-contracts.js";
 import {
@@ -50,7 +50,7 @@ import { metered } from "./ai-limit.js";
 export class CoursesService {
   constructor(
     private readonly db: Database,
-    private readonly openRouter: OpenRouter,
+    private readonly aiStudio: AiStudio,
   ) {}
 
   async list(cabinetId: string) {
@@ -164,7 +164,7 @@ export class CoursesService {
       questions = (
         await documentTest(
           this.db,
-          this.openRouter,
+          this.aiStudio,
           cabinetId,
           buffer,
           material.path.split(".").at(-1)!.toLowerCase(),
@@ -348,7 +348,7 @@ export class CoursesService {
           }
         }
       const { items } = await metered(this.db, cabinetId, "COURSE_PLAN", () =>
-        this.openRouter.planCourse(batch, samples),
+        this.aiStudio.planCourse(batch, samples),
       );
       result.push(...items);
     }
@@ -440,7 +440,7 @@ export class CoursesService {
           questions = (
             await documentTest(
               this.db,
-              this.openRouter,
+              this.aiStudio,
               cabinetId,
               body,
               ext,
@@ -487,7 +487,7 @@ export class CoursesService {
         if (
           e instanceof HttpException &&
           ([403, 429].includes(e.getStatus()) ||
-            /OpenRouter.*(403|401|402|не настроен)/.test(reason))
+            /Yandex AI Studio.*(403|401|402|не настроена)/.test(reason))
         )
           blocked = reason;
         warnings.push(path + " — " + reason);

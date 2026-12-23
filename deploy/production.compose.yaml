@@ -13,7 +13,9 @@ services:
       DATABASE_URL: ${DATABASE_URL:?Set the PostgreSQL connection string}
       APP_ORIGIN: https://crm.element-edu.ru
       OPENROUTER_SECRET_ENCRYPTION_KEY: ${OPENROUTER_SECRET_ENCRYPTION_KEY:?Set a 64-digit hex secret}
-      OPENROUTER_TEST_MODEL: ${OPENROUTER_TEST_MODEL:-openrouter/auto}
+      YANDEX_FOLDER_ID: ${YANDEX_FOLDER_ID:-b1g9tvspm0hc4tcs3nal}
+      YANDEX_AI_RUB_PER_USD: ${YANDEX_AI_RUB_PER_USD:-100}
+      YANDEX_AI_KEY_BUDGET_RUB: ${YANDEX_AI_KEY_BUDGET_RUB:-100}
       DOCUMENT_URL: http://documents:9071
     networks: [application, dokploy-network]
   crm:

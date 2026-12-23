@@ -80,27 +80,40 @@ export function applyKey(
   if (question.type === "matching") {
     const pairs = key
       .toUpperCase()
+      .replace(/\s*\([^()]*\)[.!]?\s*$/u, "")
       .split(/\s*[,;]\s*/u)
       .map((s) => /^([А-ЯЁ])\s*[-–—:]\s*(\d+)$/u.exec(s));
-    if (pairs.length !== question.left.length || pairs.some((p) => !p))
-      return question;
-    const normalized = source
-      .toUpperCase()
-      .replace(/(?:^|\s)([А-ЯЁ]|\d+)[.)]\s*/gu, " $1 ")
-      .replace(/\s+/gu, " ");
-    const hasLabel = (label: string, value: string) =>
-      (" " + normalized).includes(
-        " " + label + " " + value.trim().toUpperCase().replace(/\s+/gu, " "),
-      );
-    const correct = question.left.map((value) => {
-      const candidates = pairs.filter((pair) => hasLabel(pair![1], value));
-      if (candidates.length !== 1) return -1;
-      const matches = question.options.flatMap((option, i) =>
-        hasLabel(candidates[0]![2], option) ? [i] : [],
-      );
-      return matches.length === 1 ? matches[0] : -1;
-    });
-    if (correct.every((n) => n >= 0)) return { ...question, correct };
+    if (pairs.length === question.left.length && !pairs.some((p) => !p)) {
+      const normalize = (value: string) =>
+        value.normalize("NFKC").toUpperCase().replace(/\s+/gu, "");
+      const entries = [...source.matchAll(/^([А-ЯЁ]|\d+)(?:[.)][ \t]*|[ \t]*\n)([^\n]+)$/gimu)];
+      const inline = source.normalize("NFKC").toUpperCase().replace(/(?:^|\s)([А-ЯЁ]|\d+)[.)]\s*/gu, " $1 ").replace(/\s+/gu, " ");
+      const hasLabel = (label: string, value: string) =>
+        entries.some((entry) => entry[1].toUpperCase() === label && normalize(entry[2]) === normalize(value)) ||
+        inline.includes(" " + label + " " + value.normalize("NFKC").trim().toUpperCase().replace(/\s+/gu, " "));
+      const correct = question.left.map((value) => {
+        const candidates = pairs.filter((pair) => hasLabel(pair![1], value));
+        if (candidates.length !== 1) return -1;
+        const matches = question.options.flatMap((option, i) =>
+          hasLabel(candidates[0]![2], option) ? [i] : [],
+        );
+        return matches.length === 1 ? matches[0] : -1;
+      });
+      if (correct.every((n) => n >= 0)) return { ...question, correct };
+      return photoQuestion(source, reference);
+    }
+  }
+  if (question.type === "true_false") {
+    const rows = [...key.matchAll(/(?:^|[;\n])[ \t]*(\d+)\s*[-–—:]\s*([ВН])(?=[\s;(.]|$)/giu)];
+    if (rows.length === question.statements.length && rows.every((row, i) => Number(row[1]) === i + 1))
+      return { ...question, correct: rows.map((row) => Number(row[2].toUpperCase() === "В")) };
+  }
+  if (question.type === "fill_blank") {
+    const correct = key.split(/\s*;\s*/u).filter(Boolean).map((answer) => answer.replace(/\s+/gu, " "));
+    if (correct.length === question.correct.length && correct.length > 1) {
+      const options = [...new Set([...question.options, ...correct])];
+      return { ...question, correct, options: question.options.length ? options : [] };
+    }
   }
   return question;
 }
@@ -133,6 +146,7 @@ function choices(text: string, key: string): DraftQuestion[] | undefined {
       .slice(m.index + m[0].length, parts[i + 1]?.index)
       .trim()
       .replace(/^ответ:?\s*$/gimu, "")
+      .replace(/\n[ \t]*\n(?:домашнее задание|работа|тест)\s*[·—–-][^\n]+\n[ \t]*\d+[ \t]*$/iu, "")
       .trim();
     const options = [...section.matchAll(/^([А-ЯЁ])\)[ \t]*(.+)$/gimu)];
     if (
@@ -157,14 +171,7 @@ function choices(text: string, key: string): DraftQuestion[] | undefined {
   return questions;
 }
 
-export function keyedTest(text: string, key: string, pictures: Picture[]) {
-  const tasks = numberedTasks(text);
-  if (
-    !tasks.length ||
-    tasks.some((t, i) => t.number !== i + 1) ||
-    pictures.some((p) => !p.task || p.task > tasks.length)
-  )
-    return;
+export function numberedAnswerKey(key: string, taskCount: number) {
   const explicit = /^Задание\s+\d+/imu.test(key);
   const headers = [
     ...key.matchAll(
@@ -177,15 +184,38 @@ export function keyedTest(text: string, key: string, pictures: Picture[]) {
   const anchors: RegExpMatchArray[] = [];
   for (const h of headers)
     if (Number(h[1]) === anchors.length + 1) anchors.push(h);
-  if (anchors.length !== tasks.length) return;
+  if (anchors.length !== taskCount) return;
+  const answers = anchors.map((anchor, i) =>
+    key.slice(anchor.index! + anchor[0].length, anchors[i + 1]?.index).trim(),
+  );
+  if (answers.every(Boolean)) return answers;
+}
+
+export function letteredAnswerParts(answer: string) {
+  const labels = [...answer.matchAll(/(?:^|[.;\n])[ \t\n•]*([а-яё])[.)][ \t]*/giu)];
+  const alphabet = "абвгдежзийклмнопрстуфхцчшщэюя";
+  if (labels.length < 2 || labels.some((label, i) => label[1].toLowerCase() !== alphabet[i]))
+    return;
+  return labels.map((label, i) =>
+    answer.slice(label.index + label[0].length, labels[i + 1]?.index).trim(),
+  );
+}
+
+export function keyedTest(text: string, key: string, pictures: Picture[]) {
+  const tasks = numberedTasks(text);
+  if (
+    !tasks.length ||
+    tasks.some((t, i) => t.number !== i + 1) ||
+    pictures.some((p) => !p.task || p.task > tasks.length)
+  )
+    return;
+  const answers = numberedAnswerKey(key, tasks.length);
+  if (!answers) return;
   const questions: DraftQuestion[] = [];
   const figures: number[][][] = [];
   const sources: number[] = [];
   for (const [i, task] of tasks.entries()) {
-    const reference = key
-      .slice(anchors[i].index! + anchors[i][0].length, anchors[i + 1]?.index)
-      .trim();
-    if (!reference) return;
+    const reference = answers[i];
     const boxes = pictures
       .filter((p) => p.task === task.number)
       .map((p) => [p.page, ...p.box]);

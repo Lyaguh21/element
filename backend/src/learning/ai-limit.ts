@@ -1,4 +1,4 @@
-import { openOpenRouterKey, personalOpenRouter } from "./openrouter-secret.js";
+import { openAiStudioCredentials, personalAiStudio } from "./ai-studio-credentials.js";
 import { HttpException } from "@nestjs/common";
 import type { Database } from "../database.js";
 
@@ -39,11 +39,11 @@ export async function metered<
 ) {
   const cabinet = await db.cabinet.findUniqueOrThrow({
     where: { id: cabinetId },
-    select: { openRouterSecret: true },
+    select: { aiStudioSecret: true },
   });
-  if (cabinet.openRouterSecret)
-    return personalOpenRouter.run(
-      openOpenRouterKey(cabinet.openRouterSecret, cabinetId),
+  if (cabinet.aiStudioSecret)
+    return personalAiStudio.run(
+      openAiStudioCredentials(cabinet.aiStudioSecret, cabinetId),
       request,
     );
   // Reserve before contacting the provider so simultaneous calls cannot spend the same request.
@@ -63,11 +63,11 @@ export async function metered<
         _sum: { costMicros: true },
       });
       const missing = await tx.aiUsage.count({
-        where: { ...current, operation: "COST_UNKNOWN" },
+        where: { ...current, operation: "YANDEX_COST_UNKNOWN" },
       });
       if (missing)
         throw new HttpException(
-          "OpenRouter не сообщил стоимость запроса. Используйте собственный ключ или обратитесь в поддержку.",
+          "Yandex AI Studio не вернула данные для расчёта стоимости. Используйте собственный ключ или обратитесь в поддержку.",
           503,
         );
       const pending = await tx.aiUsage.findFirst({
@@ -100,7 +100,7 @@ export async function metered<
   await db.aiUsage.update({
     where: { id },
     data: {
-      operation: costMicros === null ? "COST_UNKNOWN" : operation,
+      operation: costMicros === null ? "YANDEX_COST_UNKNOWN" : operation,
       costMicros,
       completionTokens,
       promptTokens:

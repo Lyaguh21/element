@@ -4,14 +4,14 @@ import {
   UnprocessableEntityException,
 } from "@nestjs/common";
 import type { Database } from "../database.js";
-import type { OpenRouter } from "./openrouter.js";
+import type { AiStudio } from "./ai-studio.js";
 import { renderDocument, putObject } from "./bucket.js";
 import { applyKey, keyedTest, numberedTasks } from "./keyed-test.js";
 import { metered } from "./ai-limit.js";
 
 export async function documentTest(
   db: Database,
-  openRouter: OpenRouter,
+  aiStudio: AiStudio,
   cabinetId: string,
   body: Buffer,
   ext: string,
@@ -89,7 +89,7 @@ export async function documentTest(
   const imported =
     direct ??
     (await metered(db, cabinetId, "TEST_DRAFT", () =>
-      openRouter.importPages(
+      aiStudio.importPages(
         pages,
         keys,
         pictures,

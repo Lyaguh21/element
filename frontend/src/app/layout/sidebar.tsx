@@ -1,4 +1,4 @@
-import { OpenRouterSettings } from "@/shared/ui/openrouter-settings";
+import { AiStudioSettings } from "@/shared/ui/ai-studio-settings";
 import { LegalLinks } from "@/shared/ui/legal-links";
 import {
   ActionIcon,
@@ -254,7 +254,7 @@ export function Sidebar({
             </Paper>
             {role === "TUTOR" && (
               <Paper className={styles.settingsSection}>
-                <OpenRouterSettings />
+                <AiStudioSettings />
               </Paper>
             )}
             <LegalLinks inCabinet />

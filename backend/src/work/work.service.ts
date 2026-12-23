@@ -24,7 +24,7 @@ import type { DraftQuestion } from "../learning/import-contracts.js";
 import { gradeWork, maximumScore, readAnswers } from "./work-scoring.js";
 import type { Answer } from "./work-scoring.js";
 import { queueTelegram } from "../telegram/telegram-events.js";
-import { OpenRouter } from "../learning/openrouter.js";
+import { AiStudio } from "../learning/ai-studio.js";
 
 const include = {
   assignment: true,
@@ -132,7 +132,7 @@ function detail(delivery: Delivery, tutor: boolean) {
 export class WorkService {
   constructor(
     private readonly db: Database,
-    private readonly openRouter: OpenRouter,
+    private readonly aiStudio: AiStudio,
   ) {}
 
   async templates(cabinetId: string) {
@@ -613,7 +613,7 @@ export class WorkService {
       cabinetId,
       "GRADE_SUGGESTION",
       () =>
-        this.openRouter.suggestGrade({
+        this.aiStudio.suggestGrade({
           text,
           reference,
           rubric,

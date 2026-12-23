@@ -6,6 +6,7 @@ import {
   PasswordInput,
   Stack,
   Text,
+  TextInput,
 } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -17,8 +18,9 @@ export const fetchAiUsage = () =>
     "learning/ai/usage",
   );
 
-export function OpenRouterSettings() {
+export function AiStudioSettings() {
   const [key, setKey] = useState("");
+  const [folderId, setFolderId] = useState("");
   const client = useQueryClient();
   const { data, error } = useQuery({
     queryKey: aiUsageKey,
@@ -26,34 +28,43 @@ export function OpenRouterSettings() {
   });
   const save = useMutation({
     mutationFn: (value: string) =>
-      api("learning/ai/key", "POST", { key: value }),
+      api("learning/ai/key", "POST", { key: value, folderId: folderId.trim() }),
     onSuccess: () => {
       setKey("");
+      setFolderId("");
       void client.invalidateQueries({ queryKey: aiUsageKey });
     },
   });
   return (
     <Stack gap="sm">
-      <Text fw={600}>Свой ключ OpenRouter</Text>
+      <Text fw={600}>Свой ключ Yandex AI Studio</Text>
       <Text size="sm">
         Создайте ключ в{" "}
         <Anchor
-          href="https://openrouter.ai/settings/keys"
+          href="https://aistudio.yandex.ru/ru/docs/ai-studio/quickstart/"
           target="_blank"
           rel="noopener noreferrer"
         >
-          настройках OpenRouter
+          Yandex AI Studio
         </Anchor>
-        , вставьте его и сохраните. При использовании своего ключа действует
-        баланс и лимиты OpenRouter, а бюджет подписки Элемента не расходуется.
+         по инструкции быстрого старта. Укажите API-ключ сервисного аккаунта и
+        ID его каталога из консоли Yandex Cloud. Запросы со своим ключом
+        оплачиваются в Yandex Cloud и доступны на любом тарифе Элемента.
       </Text>
       <Text size="sm">
         {data?.personal
           ? "Свой ключ подключён. Его значение скрыто."
           : "Сейчас используется бюджет подписки."}
       </Text>
+      <TextInput
+        label="ID каталога Yandex Cloud"
+        value={folderId}
+        onChange={(event) => setFolderId(event.currentTarget.value)}
+        autoComplete="off"
+        maxLength={20}
+      />
       <PasswordInput
-        label="Ключ OpenRouter"
+        label="Ключ Yandex AI Studio"
         value={key}
         onChange={(event) => setKey(event.currentTarget.value)}
         autoComplete="off"
@@ -61,7 +72,7 @@ export function OpenRouterSettings() {
       />
       <Group>
         <Button
-          disabled={!key.trim()}
+          disabled={!key.trim() || !/^[a-z0-9]{20}$/.test(folderId.trim())}
           loading={save.isPending}
           onClick={() => save.mutate(key.trim())}
         >
