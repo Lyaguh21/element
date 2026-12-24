@@ -195,10 +195,23 @@ model StudentProfile {
   rosterPeriods   GroupRosterPeriod[]
   ledger          LessonLedger[]
   rates           StudentRate[]
+  lessonPackages  LessonPackage[]
 
   @@unique([id, cabinetId])
   @@unique([parentAccountId, cabinetId])
   @@index([cabinetId, archived])
+}
+
+model LessonPackage {
+  id           String         @id @default(uuid()) @db.Uuid
+  cabinetId    String         @db.Uuid
+  studentId    String         @db.Uuid
+  student      StudentProfile @relation(fields: [studentId, cabinetId], references: [id, cabinetId], onDelete: Cascade)
+  purchasedAt  DateTime       @default(now()) @db.Timestamptz
+  lessonCount  Int
+  priceKopecks Int
+
+  @@index([studentId, cabinetId, purchasedAt])
 }
 
 model StudentRate {
@@ -372,6 +385,7 @@ model ScheduledLesson {
   title       String                  @db.VarChar(160)
   startsAt    DateTime                @db.Timestamptz
   endsBefore  DateTime?               @db.Timestamptz
+  recipientEndsBefore DateTime?       @db.Timestamptz
   duration    Int
   weekly      Boolean                 @default(false)
   overrides   ScheduledLessonOverride[]

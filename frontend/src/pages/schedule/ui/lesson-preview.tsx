@@ -56,6 +56,8 @@ export function LessonPreview({
   onOpen,
   onClose,
   onEdit,
+  onStudent,
+  activeStudent,
 }: {
   item: CalendarOccurrence;
   rows: LedgerRow[];
@@ -69,6 +71,8 @@ export function LessonPreview({
   onOpen: () => void;
   onClose: () => void;
   onEdit: () => void;
+  onStudent: (id: string) => void;
+  activeStudent: boolean;
 }) {
   const notify = useActionNotification();
   const client = useQueryClient();
@@ -160,6 +164,16 @@ export function LessonPreview({
     stopClosing();
     setConfirmDelete(false);
     onClose();
+  }
+
+  function removeLesson(series: boolean) {
+    cancel.mutate(
+      { id: item.lesson.id, originalAt: !series && item.series ? item.originalAt : undefined },
+      { onSuccess: () => {
+        notify(series ? "Будущие занятия серии отменены" : "Занятие удалено");
+        close();
+      } },
+    );
   }
 
   return (
@@ -283,7 +297,12 @@ export function LessonPreview({
                           justify="space-between"
                           wrap="nowrap"
                         >
-                          <Text size="sm">{person.name}</Text>
+                          {members.some(({ id }) => id === person.id) ? (
+                            <Button variant="subtle" size="compact-sm" px={0} onClick={() => {
+                              close();
+                              onStudent(person.id);
+                            }}>{person.name}</Button>
+                          ) : <Text size="sm">{person.name}</Text>}
                           <ActionIcon
                             component={Link}
                             to={`/students/${person.id}`}
@@ -304,7 +323,12 @@ export function LessonPreview({
                 <Text size="xs" c="dimmed">
                   Ученик
                 </Text>
-                <Text
+                {activeStudent ? (
+                  <Button variant="subtle" size="compact-sm" w="fit-content" px={0} onClick={() => {
+                    close();
+                    onStudent(item.lesson.recipient);
+                  }}>{name}</Button>
+                ) : <Text
                   component={Link}
                   to={profilePath}
                   fw={600}
@@ -312,7 +336,7 @@ export function LessonPreview({
                   c="inherit"
                 >
                   {name}
-                </Text>
+                </Text>}
               </Stack>
             ))}
           <Stack gap={4}>
@@ -356,24 +380,16 @@ export function LessonPreview({
                 <Button
                   color="red.9"
                   loading={cancel.isPending}
-                  onClick={() =>
-                    cancel.mutate(
-                      {
-                        id: item.lesson.id,
-                        originalAt: item.series ? item.originalAt : undefined,
-                      },
-                      {
-                        onSuccess: () => {
-                          notify("Занятие удалено");
-                          close();
-                        },
-                      },
-                    )
-                  }
+                  onClick={() => removeLesson(false)}
                 >
                   Удалить занятие
                 </Button>
               </Group>
+              {recurring && (
+                <Button color="red" variant="light" disabled={cancel.isPending} onClick={() => removeLesson(true)}>
+                  Отменить все будущие занятия серии
+                </Button>
+              )}
             </Stack>
           ) : (
             <>

@@ -94,6 +94,34 @@ export class CalendarController {
     );
   }
 
+  @Post("students/:id/cancel")
+  async cancelStudentLessons(@Req() request: Request, @Param("id", ParseUUIDPipe) id: string) {
+    const cabinetId = await this.auth.tutorCabinet(sessionToken(request));
+    return this.calendar.cancelForStudent(cabinetId, id);
+  }
+
+  @Get("students/:id/packages")
+  async packages(@Req() request: Request, @Param("id", ParseUUIDPipe) id: string) {
+    const token = sessionToken(request);
+    const cabinetId = await this.auth.tutorCabinet(token);
+    return this.calendar.packages(await this.auth.authenticate(token), cabinetId, id);
+  }
+
+  @Post("students/:id/packages")
+  async addPackage(
+    @Req() request: Request, @Param("id", ParseUUIDPipe) id: string, @Body() body: unknown,
+  ) {
+    const cabinetId = await this.auth.tutorCabinet(sessionToken(request));
+    const { lessonCount, priceKopecks } = record(body);
+    if (typeof lessonCount !== "number" || !Number.isInteger(lessonCount) ||
+        lessonCount < 1 || lessonCount > 1000)
+      throw new BadRequestException("Укажите от 1 до 1000 занятий");
+    if (typeof priceKopecks !== "number" || !Number.isInteger(priceKopecks) ||
+        priceKopecks < 1 || priceKopecks > 2_147_483_647)
+      throw new BadRequestException("Укажите корректную стоимость пакета");
+    return this.calendar.addPackage(cabinetId, id, lessonCount, priceKopecks);
+  }
+
   @Put("lessons/:id")
   async update(
     @Req() request: Request,

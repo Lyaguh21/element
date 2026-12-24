@@ -7,6 +7,7 @@ import {
 import { randomBytes } from "node:crypto";
 import { hashPassword, newSecret } from "../auth/credentials.js";
 import { Database } from "../database.js";
+import { cancelStudentSchedule } from "../calendar/student-schedule.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { openOpenRouterKey, sealOpenRouterKey } from "../learning/openrouter-secret.js";
 import type { groupInput, studentInput } from "./directory-input.js";
@@ -333,10 +334,12 @@ export class DirectoryService {
           : { enabled: true },
       });
       if (archived) {
+        const cutoff = new Date();
+        await cancelStudentSchedule(tx, cabinetId, id, cutoff);
         await tx.session.deleteMany({ where: { accountId: { in: ids } } });
         await tx.groupRosterPeriod.updateMany({
           where: { cabinetId, studentId: id, leftAt: null },
-          data: { leftAt: new Date() },
+          data: { leftAt: cutoff },
         });
       } else {
         const memberships = await tx.studyGroupMember.findMany({

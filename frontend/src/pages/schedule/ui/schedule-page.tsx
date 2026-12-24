@@ -37,6 +37,8 @@ import { addDays, dayKey, weekStart } from "../model/calendar-dates";
 import { CalendarSidebar } from "./calendar-sidebar";
 import { LessonForm } from "./lesson-form";
 import { LessonPreview } from "./lesson-preview";
+import { StudentScheduleDialog } from "./student-schedule-dialog";
+import { IconPackage } from "@tabler/icons-react";
 import styles from "./schedule.module.css";
 
 const plugins = [dayGridPlugin, timeGridPlugin, interactionPlugin];
@@ -81,6 +83,7 @@ export function SchedulePage() {
   const [creating, setCreating] = useState<{ date: Date; duration?: number }>();
   const [editing, setEditing] = useState<CalendarOccurrence>();
   const [preview, setPreview] = useState<string>();
+  const [studentSchedule, setStudentSchedule] = useState<string | null>();
   const { save } = useCalendarChanges();
   const result = useQuery(
     calendarQuery(
@@ -143,6 +146,10 @@ export function SchedulePage() {
       <Group justify="space-between">
         <Title order={1}>Расписание</Title>
         {!readonly && (
+          <Group>
+          <Button variant="light" leftSection={<IconPackage size={18} />} onClick={() => setStudentSchedule(null)}>
+            Занятия и пакеты
+          </Button>
           <Button
             onClick={() =>
               setCreating({
@@ -152,6 +159,7 @@ export function SchedulePage() {
           >
             Добавить занятие +
           </Button>
+          </Group>
         )}
       </Group>
       <Box className={styles.layout}>
@@ -422,6 +430,12 @@ export function SchedulePage() {
                           )
                         }
                         onEdit={() => setEditing(item)}
+                        onStudent={(id) => {
+                          if (directory?.students.some((student) => student.id === id && !student.archived)) {
+                            setStudentSchedule(id);
+                          }
+                        }}
+                        activeStudent={!!student && !student.archived}
                       />
                     );
                   }}
@@ -458,6 +472,13 @@ export function SchedulePage() {
           onSelect={navigate}
         />
       </Box>
+      {!readonly && studentSchedule !== undefined && (
+        <StudentScheduleDialog
+          students={directory?.students.filter(({ archived }) => !archived) ?? []}
+          initialId={studentSchedule}
+          onClose={() => setStudentSchedule(undefined)}
+        />
+      )}
       {readonly && chosen && (
         <Modal
           opened
