@@ -116,6 +116,28 @@ function completion(questions) {
   return ai;
 }
 
+test("a truncated document is retried in parts with the original page numbers and total usage", async () => {
+  const ai = new AiStudio();
+  const selections = [];
+  ai.complete = async (_name, _schema, _system, input) => {
+    selections.push(input.selected);
+    const usage = { prompt_tokens: 10, completion_tokens: 20, cost: 0.01 };
+    if (!input.selected)
+      return { choices: [{ finish_reason: "length", message: { content: "partial JSON" } }], usage };
+    const questions = [1, 2].map((page) => ({
+      type: "single_choice", sourcePage: page, sourceTask: 0,
+      text: "Вопрос " + page, options: ["Да", "Нет"], correct: [0],
+      figure: [[page, 10, 10, 100, 100]],
+    }));
+    return { choices: [{ message: { content: JSON.stringify({ questions }) } }], usage };
+  };
+  const result = await ai.importPages(["page1", "page2"]);
+  assert.deepEqual(selections, [undefined, [1], [2]]);
+  assert.deepEqual(result.draft.questions.map((q) => q.text), ["Вопрос 1", "Вопрос 2"]);
+  assert.deepEqual(result.figures.map((figures) => figures[0][0]), [1, 2]);
+  assert.deepEqual(result.usage, { prompt_tokens: 30, completion_tokens: 60, cost: 0.03 });
+});
+
 test("a photo fallback with explicit options and a verified key becomes a choice", async () => {
   const task = { number: 1, text: "Задание 1. Выберите радикал\nА) H₂\nБ) $\\text{CH}\\_3$" };
   const ai = completion([{
@@ -166,7 +188,8 @@ test("AI Studio routes course, test and image requests with model-specific tarif
     "gpt://b1g9tvspm0hc4tcs3nal/aliceai-llm/latest",
   ]);
   assert.equal(course.usage.cost, 1.7 / 100);
-  for (const request of requests) assert.notEqual(request.reasoning_effort, "none");
+  assert.equal(requests[1].reasoning_effort, "none");
+  assert.notEqual(requests[0].reasoning_effort, "none");
   assert.equal(text.usage.cost, 1.695 / 100);
   assert.equal(image.usage.cost, 0.385 / 100);
 });

@@ -1,21 +1,17 @@
 import {
-  Checkbox,
   Alert,
   Button,
   FileButton,
-  Group,
   Modal,
   Paper,
   Progress,
   ScrollArea,
-  Select,
   Stack,
   Text,
-  TextInput,
   ThemeIcon,
 } from "@mantine/core";
-import { IconFileZip, IconSparkles } from "@tabler/icons-react";
-import { useEffect, useState } from "react";
+import { IconFileZip } from "@tabler/icons-react";
+import { useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/shared/api/http";
 import { useActionNotification } from "@/shared/lib/use-action-notification";
@@ -23,7 +19,6 @@ import {
   coursesQuery,
   previewArchive,
   importArchive,
-  type ArchiveEntry,
   type Course,
 } from "@/entities/course";
 import styles from "./materials.module.css";
@@ -73,6 +68,7 @@ export function ArchiveStatus({ course }: { course: Course }) {
           </Text>
           <Progress value={(100 * job.done) / job.total} />
           <Text size="sm">
+            Распознаём материалы и задания. Это может занять до 5 минут.
             Можно уйти со страницы. До завершения не меняйте структуру курса.
           </Text>
         </Stack>
@@ -103,243 +99,74 @@ export function ArchiveStatus({ course }: { course: Course }) {
   );
 }
 
-const types = [
-  "Материал",
-  "ДЗ",
-  "Практика",
-  "КР",
-  "Тест",
-  "Самостоятельная",
-  "Ответы",
-];
-const valid = (route: string) =>
-  [3, 4].includes(route.split("/").length) &&
-  route.split("/").every((s) => s.trim() && s.trim().length <= 160);
-export function ArchiveDialog({
-  course,
-  pro,
-  onClose,
-}: {
-  course: Course;
-  pro: boolean;
-  onClose: () => void;
-}) {
+export function useArchiveImport(course: Course) {
   const client = useQueryClient();
-  const [content, setContent] = useState(false);
-  const [version] = useState(course.version);
-  const [entries, set] = useState<ArchiveEntry[]>([]);
-  const [fileError, setFileError] = useState("");
-  const preview = useMutation({
-    mutationFn: (file: File) => previewArchive(course.id, file),
-    onSuccess: (data) => set(data.entries),
-  });
-  function close() {
-    if (preview.data)
-      void api(root(course.id) + "discard", "POST", {
-        token: preview.data.token,
-      }).catch(() => {});
-    onClose();
-  }
-  const suggest = useMutation({
-    mutationFn: () =>
-      api<ArchiveEntry[]>(root(course.id) + "suggest", "POST", {
-        token: preview.data?.token,
-        content,
-      }),
-    onSuccess: set,
-  });
-  const start = useMutation({
-    mutationFn: () =>
-      importArchive(course.id, version, preview.data!.token, entries),
-    onSuccess: ({ token }) => {
-      client.setQueryData(key(course.id), {
-        token,
-        finished: false,
-        done: 0,
-        total: entries.length + 1,
+  return useMutation({
+    mutationFn: async (file: File) => {
+      if (!/\.zip$/i.test(file.name) || !file.size || file.size > 2 * 1024 ** 3)
+        throw new Error("Выберите непустой ZIP размером до 2 ГБ.");
+      const { token, entries } = await previewArchive(course.id, file);
+      try {
+        await importArchive(course.id, course.version, token, entries);
+      } catch (error) {
+        void api(root(course.id) + "discard", "POST", { token }).catch(() => {});
+        throw error;
+      }
+      return { token, total: entries.length + 1 };
+    },
+    onSuccess: ({ token, total }) => {
+      client.setQueryData<Job>(key(course.id), {
+        token, total, finished: false, done: 0,
       });
       void client.invalidateQueries({ queryKey: key(course.id) });
-      onClose();
     },
   });
-  const busy = preview.isPending || suggest.isPending || start.isPending;
-  const tests = entries.filter((e) => !["Материал", "Ответы"].includes(e.kind));
-  const documents = tests.filter(
-    (e) => !e.path.toLowerCase().endsWith(".json"),
-  );
-  const error = preview.error ?? suggest.error ?? start.error;
-  function change(index: number, patch: Partial<ArchiveEntry>) {
-    set((prev) => prev.map((e, i) => (i === index ? { ...e, ...patch } : e)));
-  }
+}
+
+export function ArchiveDialog({
+  pro,
+  onSelect,
+  onClose,
+}: {
+  pro: boolean;
+  onSelect: (file: File) => void;
+  onClose: () => void;
+}) {
   return (
-    <Modal
-      opened
-      centered
-      onClose={() => {
-        if (!busy) close();
-      }}
-      title="Импорт курса"
-      radius="xl"
-      size={entries.length ? 860 : 560}
-      padding={24}
-      classNames={{
-        content: styles.surface,
-        header: styles.surface,
-        title: styles.modalTitle,
-      }}
-    >
-      <Stack gap={16}>
-        {!entries.length ? (
-          <Paper className={styles.secondary} p={24}>
-            <Stack align="center">
-              <ThemeIcon
-                size={52}
-                radius="lg"
-                bg="var(--element-accent)"
-                c="black"
-              >
-                <IconFileZip size={28} />
-              </ThemeIcon>
-              <Text fw={600}>Выберите ZIP до 2 ГБ</Text>
-              <Text size="xs" c="dimmed">До 50 МБ на файл внутри архива</Text>
-              <Text ta="center" size="sm">
-                Раздел / Тема / Урок
-                <br />
-                Раздел / Тема / Подтема / Урок
-              </Text>
-              <Text size="sm" c="dimmed" ta="center">
-                Мы распределим файлы и найдём задания. Перед импортом можно
-                изменить путь и тип каждого файла.
-              </Text>
-              <FileButton
-                accept=".zip"
-                onChange={(file) => {
-                  if (!file) return;
-                  preview.reset();
-                  if (!file.size || file.size > 2 * 1024 ** 3) {
-                    setFileError("Выберите непустой ZIP размером до 2 ГБ.");
-                    return;
-                  }
-                  setFileError("");
-                  preview.mutate(file);
-                }}
-              >
-                {(props) => (
-                  <Button {...props} loading={preview.isPending}>
-                    Выбрать архив
-                  </Button>
-                )}
-              </FileButton>
-            </Stack>
-          </Paper>
-        ) : (
-          <>
-            <Group justify="space-between">
-              <Text fw={600}>
-                Файлов — {entries.length} · Уроков —{" "}
-                {new Set(entries.map((e) => e.route)).size} · Работ —{" "}
-                {tests.length}
-              </Text>
-              <Button
-                leftSection={<IconSparkles size={17} />}
-                disabled={!pro || start.isPending}
-                loading={suggest.isPending}
-                onClick={() => suggest.mutate()}
-              >
-                Уточнить структуру с ИИ{!pro && " · Pro"}
-              </Button>
-            </Group>
-            <Text size="sm" c="dimmed">
-              Укажите раздел, тему, при необходимости подтему и урок через «/».
-              При уточнении структуры исходные пути отправятся в Yandex AI Studio. ИИ
-              расходует токены и заменит правки в списке.
-            </Text>
-            {pro && (
-              <Checkbox
-                checked={content}
-                disabled={busy}
-                onChange={(e) => setContent(e.currentTarget.checked)}
-                label="Также отправить ИИ первые страницы документов и презентаций для уточнения структуры"
-              />
-            )}
-            <ScrollArea.Autosize mah="44dvh" offsetScrollbars>
-              <Stack gap={8}>
-                {entries.map((entry, i) => (
-                  <Paper key={entry.path} className={styles.secondary} p={12}>
-                    <Stack gap={6}>
-                      <Text
-                        size="sm"
-                        fw={500}
-                        style={{ overflowWrap: "anywhere" }}
-                      >
-                        {entry.path}
-                      </Text>
-                      <Group gap={8} align="start">
-                        <TextInput
-                          aria-label={"Путь урока " + entry.path}
-                          flex={1}
-                          miw={190}
-                          placeholder="Раздел / Тема / Урок"
-                          disabled={busy}
-                          value={entry.route}
-                          error={!valid(entry.route) && "Нужно 3 или 4 уровня"}
-                          onChange={(e) =>
-                            change(i, { route: e.currentTarget.value })
-                          }
-                        />
-                        <Select
-                          aria-label={"Тип файла " + entry.path}
-                          w={180}
-                          placeholder="Тип файла"
-                          disabled={busy}
-                          allowDeselect={false}
-                          data={
-                            /\.(docx?|pdf|json)$/i.test(entry.path)
-                              ? types
-                              : ["Материал", "Ответы"]
-                          }
-                          value={entry.kind}
-                          onChange={(kind) => {
-                            if (kind) change(i, { kind });
-                          }}
-                        />
-                      </Group>
-                    </Stack>
-                  </Paper>
-                ))}
-              </Stack>
-            </ScrollArea.Autosize>
-            <Text size="sm">
-              Каждая работа станет отдельным тестом. Исходники работ и ответы
-              будут скрыты. Готовые тесты сразу доступны ученикам.
-            </Text>
-            {!!documents.length && (
-              <Text size="sm" c="dimmed">
-                {pro
-                  ? "Для распознавания в Yandex AI Studio могут отправляться работы и соответствующие файлы ответов. Количество работ — " +
-                    documents.length +
-                    ". Расходуются токены ЭлементAI."
-                  : "Для распознавания Word и PDF нужен Pro. На вашем тарифе эти файлы будут скрыты без создания тестов."}
-              </Text>
-            )}
-            <Group justify="end">
-              <Button variant="light" disabled={busy} onClick={close}>
-                Отмена
-              </Button>
-              <Button
-                disabled={
-                  suggest.isPending || entries.some((e) => !valid(e.route))
-                }
-                loading={start.isPending}
-                onClick={() => start.mutate()}
-              >
-                Импортировать
-              </Button>
-            </Group>
-          </>
-        )}
-        {(fileError || error) && <Alert color="red">{fileError || error?.message}</Alert>}
-      </Stack>
+    <Modal opened centered onClose={onClose} title="Импорт курса" radius="xl" size={560}
+      classNames={{ content: styles.surface, header: styles.surface, title: styles.modalTitle }}>
+      <Paper
+        className={styles.drop}
+        onDragOver={(event) => {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          const file = event.dataTransfer.files[0];
+          if (file) onSelect(file);
+        }}
+      >
+        <Stack align="center">
+          <ThemeIcon size={52} radius="lg" bg="var(--element-accent)" c="black">
+            <IconFileZip size={28} />
+          </ThemeIcon>
+          <Text fw={600}>Перетащите ZIP до 2 ГБ</Text>
+          <Text size="sm" ta="center" c="dimmed">
+            До 50 МБ на файл. Используйте папки «Раздел / Тема / Урок»
+            или «Раздел / Тема / Подтема / Урок».
+          </Text>
+          <Text size="sm" ta="center" c="dimmed">
+            {pro
+              ? "Для распознавания задания и ключи могут отправляться в Yandex AI Studio."
+              : "Для распознавания заданий из Word и PDF нужен Pro."}{" "}
+            Готовые тесты сразу доступны ученикам.
+          </Text>
+          <FileButton accept=".zip" onChange={(file) => file && onSelect(file)}>
+            {(props) => <Button {...props}>Выбрать архив</Button>}
+          </FileButton>
+        </Stack>
+      </Paper>
     </Modal>
   );
 }

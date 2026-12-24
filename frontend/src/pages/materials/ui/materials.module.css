@@ -70,6 +70,18 @@
 .question[data-active] {
   background: var(--element-accent);
 }
+.questionPanel {
+  position: sticky;
+  top: 16px;
+  align-self: start;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  max-height: var(--question-panel-height, 65dvh);
+}
+.questionScroll {
+  min-height: 0;
+}
 .modalTitle {
   font-size: 22px;
   font-weight: 600;
@@ -83,6 +95,10 @@
   overflow-wrap: anywhere;
 }
 @media (max-width: 850px) {
+  .questionPanel {
+    position: static;
+    max-height: min(45dvh, var(--question-panel-height, 45dvh));
+  }
   .detailGrid {
     grid-template-columns: minmax(0, 1fr);
   }

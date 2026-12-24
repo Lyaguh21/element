@@ -46,7 +46,7 @@ import {
 import { FormulaText } from "@/shared/ui/formula-text";
 import type { Course, CourseNode } from "@/entities/course";
 import { nodeAt } from "../model/course-outline";
-import { ArchiveDialog, ArchiveStatus } from "./archive-dialog";
+import { ArchiveDialog, ArchiveStatus, useArchiveImport } from "./archive-dialog";
 import { CourseForm } from "./course-form";
 import { StructureEditor } from "./structure-editor";
 import { CourseTests } from "./course-tests";
@@ -97,6 +97,7 @@ function CourseEditor({ course }: { course: Course }) {
   const [action, setAction] = useState<EditAction>();
   const [editing, setEditing] = useState(false);
   const [importing, setImporting] = useState(false);
+  const archive = useArchiveImport(course);
   const notify = useActionNotification();
   const current = nodeAt(course.outline, selected);
   const currentTitle = current.node?.title ?? current.section?.title;
@@ -413,6 +414,14 @@ function CourseEditor({ course }: { course: Course }) {
           label: styles.courseTabLabel,
         }}
       />
+      {archive.isPending && (
+        <Alert role="status">Загружаем ZIP и готовим распознавание. Это может занять до 5 минут.</Alert>
+      )}
+      {archive.error && (
+        <Alert color="red" role="alert" withCloseButton onClose={() => archive.reset()}>
+          {archive.error.message}
+        </Alert>
+      )}
       <ArchiveStatus course={course} />
       {tab === "tests" ? (
         <CourseTests courseId={course.id} />
@@ -458,6 +467,7 @@ function CourseEditor({ course }: { course: Course }) {
                       />
                     )}
                     <Menu.Item
+                      disabled={archive.isPending}
                       onClick={() => setImporting(true)}
                       leftSection={<AssetIcon name="course-zip" />}
                     >
@@ -515,6 +525,91 @@ function CourseEditor({ course }: { course: Course }) {
                     </Button>
                   </Group>
                 </Group>
+                {assignments.map((assignment, i) => (
+                  <Paper key={ids[i]} className={styles.secondary} p={16}>
+                    <Stack gap={8}>
+                      <Group justify="space-between">
+                        <Title order={3}>
+                          {assignment.data?.title ?? "Работа"}
+                        </Title>
+                        {assignment.data && (
+                          <Badge
+                            className={styles.badge}
+                            bg="var(--element-surface)"
+                          >
+                            {assignment.data.hidden
+                              ? "Скрыто"
+                              : assignment.data.questions.length
+                                ? "Доступно ученикам"
+                                : "Черновик"}
+                          </Badge>
+                        )}
+                      </Group>
+                      {assignment.data && (
+                        <>
+                          <Text size="sm" c="dimmed">
+                            Вопросов: {assignment.data.questions.length} ·{" "}
+                            {assignment.data.durationMinutes
+                              ? assignment.data.durationMinutes + " мин"
+                              : "Без времени"}
+                          </Text>
+                        </>
+                      )}
+                      <CourseLoadState
+                        pending={assignment.isPending}
+                        error={assignment.error}
+                        onRetry={() => {
+                          void assignment.refetch();
+                        }}
+                      />
+                    </Stack>
+                    {assignment.data && (
+                      <Group mt={12} justify="space-between">
+                        <Button
+                          component={Link}
+                          to={
+                            "/materials/courses/" +
+                            course.id +
+                            "/tests/" +
+                            ids[i]
+                          }
+                          variant="light"
+                        >
+                          Редактировать тест
+                        </Button>
+                        <Group gap={10}>
+                          <Switch
+                            label="Виден ученикам"
+                            checked={!assignment.data.hidden}
+                            disabled={
+                              visibility.isPending || removeHomework.isPending
+                            }
+                            onChange={(event) =>
+                              visibility.mutate({
+                                id: ids[i],
+                                hidden: !event.currentTarget.checked,
+                              })
+                            }
+                          />
+                          <ActionIcon
+                            variant="white"
+                            color="red"
+                            size={44}
+                            aria-label={"Удалить ДЗ · " + assignment.data.title}
+                            onClick={() =>
+                              setRemovingHomework({
+                                id: ids[i],
+                                title: assignment.data!.title,
+                              })
+                            }
+                          >
+                            <IconTrash size={18} />
+                          </ActionIcon>
+                        </Group>
+                      </Group>
+                    )}
+                  </Paper>
+                ))}
                 {activeLesson.materials.map((material, index) => {
                   const visibility = (
                     <Switch
@@ -602,91 +697,6 @@ function CourseEditor({ course }: { course: Course }) {
                     </Paper>
                   );
                 })}
-                {assignments.map((assignment, i) => (
-                  <Paper key={ids[i]} className={styles.secondary} p={16}>
-                    <Stack gap={8}>
-                      <Group justify="space-between">
-                        <Title order={3}>
-                          {assignment.data?.title ?? "Работа"}
-                        </Title>
-                        {assignment.data && (
-                          <Badge
-                            className={styles.badge}
-                            bg="var(--element-surface)"
-                          >
-                            {assignment.data.hidden
-                              ? "Скрыто"
-                              : assignment.data.questions.length
-                                ? "Доступно ученикам"
-                                : "Черновик"}
-                          </Badge>
-                        )}
-                      </Group>
-                      {assignment.data && (
-                        <>
-                          <Text size="sm" c="dimmed">
-                            Вопросов: {assignment.data.questions.length} ·{" "}
-                            {assignment.data.durationMinutes
-                              ? assignment.data.durationMinutes + " мин"
-                              : "Без времени"}
-                          </Text>
-                        </>
-                      )}
-                      <CourseLoadState
-                        pending={assignment.isPending}
-                        error={assignment.error}
-                        onRetry={() => {
-                          void assignment.refetch();
-                        }}
-                      />
-                    </Stack>
-                    {assignment.data && (
-                      <Group mt={12} justify="space-between">
-                        <Button
-                          component={Link}
-                          to={
-                            "/materials/courses/" +
-                            course.id +
-                            "/tests/" +
-                            ids[i]
-                          }
-                          variant="light"
-                        >
-                          Редактировать тест
-                        </Button>
-                        <Group gap={10}>
-                          <Switch
-                            label="Виден ученикам"
-                            checked={!assignment.data.hidden}
-                            disabled={
-                              visibility.isPending || removeHomework.isPending
-                            }
-                            onChange={(event) =>
-                              visibility.mutate({
-                                id: ids[i],
-                                hidden: !event.currentTarget.checked,
-                              })
-                            }
-                          />
-                          <ActionIcon
-                            variant="white"
-                            color="red"
-                            size={44}
-                            aria-label={"Удалить ДЗ · " + assignment.data.title}
-                            onClick={() =>
-                              setRemovingHomework({
-                                id: ids[i],
-                                title: assignment.data!.title,
-                              })
-                            }
-                          >
-                            <IconTrash size={18} />
-                          </ActionIcon>
-                        </Group>
-                      </Group>
-                    )}
-                  </Paper>
-                ))}
                 {!activeLesson.materials.length && (
                   <Text c="dimmed" size="sm">
                     В уроке пока нет материалов.
@@ -735,7 +745,7 @@ function CourseEditor({ course }: { course: Course }) {
                       )
                     ) : (
                       <>
-                        <Button onClick={() => setImporting(true)}>
+                        <Button disabled={archive.isPending} onClick={() => setImporting(true)}>
                           Импорт ZIP
                         </Button>
                         <Button
@@ -786,8 +796,11 @@ function CourseEditor({ course }: { course: Course }) {
 
       {importing && (
         <ArchiveDialog
-          course={course}
           pro={!!plan?.aiAgentAvailable}
+          onSelect={(file) => {
+            setImporting(false);
+            archive.mutate(file);
+          }}
           onClose={() => setImporting(false)}
         />
       )}

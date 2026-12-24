@@ -26,6 +26,7 @@ import {
   NumberInput,
   Paper,
   Radio,
+  ScrollArea,
   Select,
   Stack,
   Text,
@@ -35,7 +36,7 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { ApiError } from "@/shared/api/http";
 import { AssetIcon } from "@/shared/ui/asset-icon";
@@ -464,6 +465,25 @@ function Editor({ initial }: { initial: CourseTest }) {
   const course = useQuery(courseQuery(initial.courseId));
   const [draft, setDraft] = useState(initial);
   const [selected, setSelected] = useState(0);
+  const questionPanel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const panel = questionPanel.current;
+    if (!panel) return;
+    const fit = () => {
+      const top = Math.max(16, panel.getBoundingClientRect().top);
+      panel.style.setProperty("--question-panel-height", `${Math.max(180, window.innerHeight - top - 16)}px`);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    if (panel.parentElement?.parentElement) observer.observe(panel.parentElement.parentElement);
+    window.addEventListener("resize", fit);
+    window.addEventListener("scroll", fit, { capture: true, passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", fit);
+      window.removeEventListener("scroll", fit, true);
+    };
+  }, []);
   const [uploading, setUploading] = useState<number>();
   const [dialog, setDialog] = useState<"import">();
   const notify = useActionNotification();
@@ -601,49 +621,52 @@ function Editor({ initial }: { initial: CourseTest }) {
         </Group>
       </Paper>
       <Box className={styles.detailGrid}>
-        <Paper className={styles.library}>
-          <Stack gap={12}>
-            <Group justify="space-between">
-              <Title order={2}>Вопросы</Title>
-              <Badge className={styles.badge}>{draft.questions.length}</Badge>
-            </Group>
-            {draft.questions.map((item, index) => (
-              <UnstyledButton
-                key={index}
-                className={styles.question}
-                data-active={index === selected || undefined}
-                aria-pressed={index === selected}
-                onClick={() => setSelected(index)}
-              >
-                <Group wrap="nowrap" gap={10}>
-                  <Badge
-                    className={styles.badge}
-                    size="lg"
-                    miw={30}
-                    px={6}
-                    style={{ flexShrink: 0 }}
-                  >
-                    {index + 1}
-                  </Badge>
-                  <Stack gap={2} miw={0}>
-                    <Text fw={500} size="sm" truncate>
-                      {item.text || "Новый вопрос"}
-                    </Text>
-                    <Text size="xs" c="dimmed">
-                      {kinds[item.type]}
-                    </Text>
-                  </Stack>
-                </Group>
-              </UnstyledButton>
-            ))}
-            <Button
-              variant="light"
-              onClick={() => append([blank()])}
-              disabled={draft.questions.length >= 100}
-            >
-              Добавить вопрос
-            </Button>
-          </Stack>
+        <Paper className={`${styles.library} ${styles.questionPanel}`} ref={questionPanel}>
+          <Group justify="space-between">
+            <Title order={2}>Вопросы</Title>
+            <Badge className={styles.badge}>{draft.questions.length}</Badge>
+          </Group>
+          <ScrollArea type="auto" offsetScrollbars="present" className={styles.questionScroll}
+            viewportProps={{ tabIndex: 0, "aria-label": "Список вопросов" }}>
+            <Stack gap={12}>
+              {draft.questions.map((item, index) => (
+                <UnstyledButton
+                  key={index}
+                  className={styles.question}
+                  data-active={index === selected || undefined}
+                  aria-pressed={index === selected}
+                  onClick={() => setSelected(index)}
+                >
+                  <Group wrap="nowrap" gap={10}>
+                    <Badge
+                      className={styles.badge}
+                      size="lg"
+                      miw={30}
+                      px={6}
+                      style={{ flexShrink: 0 }}
+                    >
+                      {index + 1}
+                    </Badge>
+                    <Stack gap={2} miw={0}>
+                      <Text fw={500} size="sm" truncate>
+                        {item.text || "Новый вопрос"}
+                      </Text>
+                      <Text size="xs" c="dimmed">
+                        {kinds[item.type]}
+                      </Text>
+                    </Stack>
+                  </Group>
+                </UnstyledButton>
+              ))}
+            </Stack>
+          </ScrollArea>
+          <Button
+            variant="light"
+            onClick={() => append([blank()])}
+            disabled={draft.questions.length >= 100}
+          >
+            Добавить вопрос
+          </Button>
         </Paper>
         <Paper className={styles.library}>
           {question ? (
