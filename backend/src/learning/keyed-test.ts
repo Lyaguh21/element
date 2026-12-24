@@ -1,6 +1,36 @@
 import type { Picture } from "./bucket.js";
 import { validateTestDraft, type DraftQuestion } from "./import-contracts.js";
 
+export function normalizeFormula(text: string) {
+  return text.replace(
+    /(?<!\$)\$\\(?:text|mathrm)\{((?:[A-Z][a-z]?)+)\}\\?_(?:\{(\d+)\}|(\d+))\$(?!\$)/gu,
+    (_, symbol, grouped, plain) =>
+      symbol + (grouped ?? plain).replace(/\d/g, (d: string) => "₀₁₂₃₄₅₆₇₈₉"[Number(d)]),
+  );
+}
+
+// Recover a single labelled choice only when the source and key agree.
+function recoverChoice(source: string, key: string) {
+  const lines = source.trim().split(/\r?\n/u).map((line) => line.trim()).filter(Boolean);
+  const options = lines.map((line) => /^([А-ЯЁA-Z]|\d+)(?:\)|\.(?!\d))\s*(.+)$/iu.exec(line));
+  const first = options.findIndex(Boolean);
+  if (first < 1 || options.length - first < 2) return;
+  const rows = options.slice(first);
+  if (rows.some((row) => !row)) return;
+  const labels = rows.map((row) => row![1].toUpperCase());
+  if (new Set(labels).size !== labels.length) return;
+  const stem = lines.slice(0, first).join("\n");
+  if (labels.some((label) => /^\d+$/u.test(label)) && !/выбер|вариант/iu.test(stem)) return;
+  if (/обоснуйте|объясните|докажите|нарисуйте|покажите решение/iu.test(stem)) return;
+  const correct = key.toUpperCase().split(/\s*[,;]\s*/u).map((label) => labels.indexOf(label));
+  return validateTestDraft({ questions: [{
+    type: correct.length === 1 ? "single_choice" : "multiple_choice",
+    text: normalizeFormula(stem),
+    options: rows.map((row) => normalizeFormula(row![2])),
+    correct,
+  }] }).value?.questions[0];
+}
+
 export function photoQuestion(text: string, reference?: string): DraftQuestion {
   return {
     type: "file_answer",
@@ -17,20 +47,22 @@ export function applyKey(
   source: string,
   reference: string,
 ): DraftQuestion {
-  if (question.type === "file_answer") return { ...question, reference };
   const key = reference.trim().replace(/^ответ\s*:\s*/iu, "");
+  const choiceKey = key.replace(/^([а-яёa-z]|\d+)[.)]$/iu, "$1");
+  if (question.type === "file_answer")
+    return recoverChoice(source, choiceKey) ?? { ...question, reference };
 
   if (
     question.type === "single_choice" ||
     question.type === "multiple_choice"
   ) {
     const normalize = (s: string) =>
-      s.trim().toLowerCase().replace(/\s+/gu, " ");
+      normalizeFormula(s).trim().toLowerCase().replace(/\s+/gu, " ");
     const labels = [...source.matchAll(/^\s*([а-яёa-z]|\d+)[.)]\s*(.+)$/gimu)];
     const options = question.options.map(normalize);
-    const tokens = options.includes(normalize(key))
-      ? [key]
-      : key.split(/\s*[,;]\s*/u);
+    const tokens = options.includes(normalize(choiceKey))
+      ? [choiceKey]
+      : choiceKey.split(/\s*[,;]\s*/u);
     const correct = tokens.map((token) => {
       const value = normalize(token);
       const matches = labels.filter((m) => normalize(m[1]) === value);

@@ -19,6 +19,8 @@ export function FormulaText({
     target.textContent = value;
     if (!value.includes("$") && !value.includes("\\")) return;
     renderMathInElement(target, {
+      preProcess: (math) =>
+        math.replace(/(\\(?:text|mathrm)\{(?:[A-Z][a-z]?)+\})\\_(?=\d|\{\d+\})/gu, "$1_"),
       delimiters: [
         { left: "$$", right: "$$", display: true },
         { left: "\\[", right: "\\]", display: true },

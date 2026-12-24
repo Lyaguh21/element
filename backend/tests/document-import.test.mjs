@@ -116,6 +116,61 @@ function completion(questions) {
   return ai;
 }
 
+test("a photo fallback with explicit options and a verified key becomes a choice", async () => {
+  const task = { number: 1, text: "Задание 1. Выберите радикал\nА) H₂\nБ) $\\text{CH}\\_3$" };
+  const ai = completion([{
+    sourceTask: 1, type: "file_answer", text: task.text,
+    reference: "Б", rubric: "Проверка", keyAnswer: "Б",
+  }]);
+  const result = await ai.importPages(["page"], [], [], "1. Б.", [task]);
+  const [q] = result.draft.questions;
+  assert.equal(q.type, "single_choice");
+  assert.deepEqual(q.options, ["H₂", "CH₃"]);
+  assert.deepEqual(q.correct, [1]);
+  assert.equal(applyKey({ type: "file_answer" }, task.text, "В").type, "file_answer");
+});
+
+test("clean chemical indices without changing ordinary math or literal underscores", async () => {
+  const ai = completion([{
+    type: "single_choice", text: "Сравните $\\text{CH}\\_3$ и $x_3$",
+    options: ["$\\mathrm{H}\\_{2}$", "a\\_3"], correct: [0],
+  }]);
+  const { draft } = await ai.generateTestDraft("source", "");
+  assert.equal(draft.questions[0].text, "Сравните CH₃ и $x_3$");
+  assert.deepEqual(draft.questions[0].options, ["H₂", "a\\_3"]);
+});
+
+test("AI Studio routes course, test and image requests with model-specific tariffs", async (t) => {
+  const env = process.env;
+  t.mock.property(process, "env", {
+    ...env, YANDEX_API_KEY: "mock", YANDEX_FOLDER_ID: "b1g9tvspm0hc4tcs3nal",
+    YANDEX_AI_KEY_BUDGET_RUB: "", YANDEX_AI_RUB_PER_USD: "100",
+  });
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (_, init) => {
+    requests.push(JSON.parse(init.body));
+    return Response.json({
+      choices: [{ message: { content: JSON.stringify({ answer: "Ответ", questions: [
+        { type: "numeric", text: "2+2", target: 4, tolerance: 0 },
+      ] }) } }],
+      usage: { prompt_tokens: 1000, completion_tokens: 1000, prompt_tokens_details: { cached_tokens: 200 } },
+    });
+  });
+  const ai = new AiStudio();
+  const text = await ai.generateTestDraft("text", "");
+  const image = await ai.importPages(["page"]);
+  const course = await ai.answerCourse({ question: "Тема курса?" });
+  assert.deepEqual(requests.map((r) => r.model), [
+    "gpt://b1g9tvspm0hc4tcs3nal/glm-5.4",
+    "gpt://b1g9tvspm0hc4tcs3nal/qwen4-35b-a3b",
+    "gpt://b1g9tvspm0hc4tcs3nal/aliceai-llm/latest",
+  ]);
+  assert.equal(course.usage.cost, 1.7 / 100);
+  for (const request of requests) assert.notEqual(request.reasoning_effort, "none");
+  assert.equal(text.usage.cost, 1.695 / 100);
+  assert.equal(image.usage.cost, 0.385 / 100);
+});
+
 test("a numbered PDF key cannot move another task's answer into a question", async () => {
   const task = { number: 1, text: "Задание 1. Назовите вещество" };
   const other = { number: 2, text: "Задание 2. Назовите продукт" };
